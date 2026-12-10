@@ -1,0 +1,17 @@
+{
+  "name": "agent-studio-saas",
+  "version": "1.0.0",
+  "description": "Multi-Sector B2B AI Agent Studio with Visual Image/Video Workflow Training",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "multer": "^1.4.5-lts.1",
+    "pg": "^8.13.1",
+    "playwright": "^1.63.0"
+  }
+}
