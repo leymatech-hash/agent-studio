@@ -1,0 +1,1361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentStudio B2B — Glassmorphism AI SaaS Platform</title>
+  <style>
+    :root {
+      --bg-base: #05060c;
+      --glass-bg: rgba(18, 22, 38, 0.48);
+      --glass-bg-strong: rgba(22, 26, 46, 0.68);
+      --glass-bg-soft: rgba(255, 255, 255, 0.04);
+      --glass-border: rgba(255, 255, 255, 0.12);
+      --glass-border-top: rgba(255, 255, 255, 0.24);
+      --glass-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      --neon-magenta: #e838f5;
+      --neon-violet: #8b5cf6;
+      --neon-cyan: #22d3ee;
+      --neon-emerald: #34d399;
+      --neon-amber: #fbbf24;
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg-base);
+      color: var(--text-primary);
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* ── Ambient Blurred Mesh Background for True Glassmorphism ── */
+    .ambient-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 15% 15%, rgba(232, 56, 245, 0.22) 0%, transparent 42%),
+        radial-gradient(circle at 85% 20%, rgba(34, 211, 238, 0.20) 0%, transparent 40%),
+        radial-gradient(circle at 55% 85%, rgba(139, 92, 246, 0.22) 0%, transparent 48%),
+        radial-gradient(circle at 12% 80%, rgba(14, 165, 233, 0.14) 0%, transparent 38%);
+    }
+
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(90px);
+      opacity: 0.55;
+      animation: floatOrb 18s ease-in-out infinite alternate;
+    }
+    .orb-1 { width: 420px; height: 420px; background: #d946ef; top: -110px; left: -90px; }
+    .orb-2 { width: 380px; height: 380px; background: #06b6d4; top: 18%; right: -100px; animation-delay: -5s; }
+    .orb-3 { width: 440px; height: 440px; background: #7c3aed; bottom: -140px; left: 32%; animation-delay: -10s; }
+
+    @keyframes floatOrb {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(28px, -22px) scale(1.08); }
+    }
+
+    /* ── App Shell ── */
+    .app-shell {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: 268px 1fr;
+      min-height: 100vh;
+      gap: 18px;
+      padding: 18px;
+      max-width: 1520px;
+      margin: 0 auto;
+    }
+
+    /* ── Glass Surface Primitives ── */
+    .glass {
+      background: var(--glass-bg);
+      backdrop-filter: blur(24px) saturate(165%);
+      -webkit-backdrop-filter: blur(24px) saturate(165%);
+      border: 1px solid var(--glass-border);
+      border-top-color: var(--glass-border-top);
+      border-left-color: rgba(255, 255, 255, 0.18);
+      border-radius: 22px;
+      box-shadow: var(--glass-shadow);
+    }
+
+    .glass-sub {
+      background: rgba(255, 255, 255, 0.035);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-top-color: rgba(255, 255, 255, 0.16);
+      border-radius: 16px;
+    }
+
+    /* ── Sidebar ── */
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 22px 16px;
+      height: calc(100vh - 36px);
+      position: sticky;
+      top: 18px;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 4px 8px 20px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      margin-bottom: 18px;
+    }
+
+    .brand-logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--neon-magenta), var(--neon-violet), var(--neon-cyan));
+      display: grid;
+      place-items: center;
+      font-size: 18px;
+      box-shadow: 0 0 24px rgba(232, 56, 245, 0.45);
+      flex-shrink: 0;
+    }
+
+    .brand-title { font-size: 17px; font-weight: 800; letter-spacing: -0.3px; }
+    .brand-title span {
+      background: linear-gradient(90deg, #f0abfc, #22d3ee);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .brand-sub { font-size: 11px; color: var(--text-secondary); margin-top: 1px; }
+
+    .nav-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: var(--text-muted);
+      padding: 10px 12px 6px;
+      font-weight: 700;
+    }
+
+    .nav-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 11px 14px;
+      margin-bottom: 5px;
+      border: 1px solid transparent;
+      border-radius: 14px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-align: left;
+    }
+
+    .nav-item:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-primary);
+      border-color: rgba(255, 255, 255, 0.08);
+    }
+
+    .nav-item.active {
+      background: linear-gradient(95deg, rgba(232, 56, 245, 0.92), rgba(139, 92, 246, 0.92));
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.32);
+      box-shadow: 0 10px 28px rgba(232, 56, 245, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+
+    .nav-badge {
+      margin-left: auto;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+    }
+
+    .sidebar-footer {
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .user-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+    }
+
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #22d3ee, #8b5cf6);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+
+    /* ── Main Content Area ── */
+    .main-area {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      min-width: 0;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 14px 20px;
+      flex-wrap: wrap;
+    }
+
+    .search-wrap {
+      position: relative;
+      flex: 1;
+      min-width: 220px;
+      max-width: 420px;
+    }
+
+    .search-wrap input {
+      width: 100%;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px;
+      padding: 9px 14px 9px 36px;
+      color: var(--text-primary);
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    .search-wrap input:focus {
+      border-color: rgba(34, 211, 238, 0.6);
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 13px;
+      opacity: 0.65;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #e2e8f0;
+    }
+
+    .dot-live {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--neon-emerald);
+      box-shadow: 0 0 10px var(--neon-emerald);
+    }
+
+    /* ── Panels ── */
+    .panel { display: none; animation: fadeIn 0.22s ease; }
+    .panel.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .section-head h1 {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+    }
+
+    /* ── Bento Overview Grid ── */
+    .bento-top {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+
+    .hero-stats {
+      padding: 22px;
+      position: relative;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 12% 15%, rgba(232, 56, 245, 0.34), transparent 48%),
+        radial-gradient(circle at 88% 85%, rgba(34, 211, 238, 0.16), transparent 45%),
+        var(--glass-bg);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 180px 1fr;
+      gap: 18px;
+      align-items: stretch;
+      margin-top: 14px;
+    }
+
+    .kpi-stack { display: flex; flex-direction: column; gap: 12px; }
+    .kpi-tile { padding: 14px 16px; }
+    .kpi-label { font-size: 12px; color: var(--text-secondary); }
+    .kpi-val { font-size: 28px; font-weight: 800; margin-top: 4px; display: flex; align-items: center; gap: 8px; }
+    .kpi-delta {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.16);
+      color: var(--neon-emerald);
+      border: 1px solid rgba(52, 211, 153, 0.3);
+      font-weight: 700;
+    }
+
+    /* Glowing Bar Chart */
+    .chart-box {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      min-height: 205px;
+    }
+
+    .bars {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 10px;
+      height: 145px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .bar-col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      height: 100%;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .bar {
+      width: 100%;
+      max-width: 24px;
+      border-radius: 8px 8px 4px 4px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      transition: transform 0.2s;
+    }
+
+    .bar.peak {
+      background: linear-gradient(180deg, #f472b6, #d946ef, #7c3aed);
+      border-color: rgba(255, 255, 255, 0.45);
+      box-shadow: 0 0 26px rgba(232, 56, 245, 0.65);
+    }
+
+    .bar-lbl { font-size: 10px; color: var(--text-muted); }
+
+    .bento-side { display: flex; flex-direction: column; gap: 18px; }
+    .widget-card { padding: 18px 20px; }
+    .widget-title { font-size: 14px; font-weight: 700; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+
+    /* Dot Matrix Meter */
+    .dot-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 11px;
+      font-size: 12px;
+    }
+    .dot-row:last-child { margin-bottom: 0; }
+    .dot-track { display: flex; gap: 4px; }
+    .dot-pip {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.12);
+    }
+    .dot-pip.on {
+      background: linear-gradient(135deg, var(--neon-magenta), var(--neon-cyan));
+      box-shadow: 0 0 8px rgba(232, 56, 245, 0.6);
+    }
+
+    /* Glass Donut */
+    .donut-wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .donut-ring {
+      width: 106px;
+      height: 106px;
+      border-radius: 50%;
+      background: conic-gradient(#e838f5 0deg 210deg, #22d3ee 210deg 305deg, rgba(255,255,255,0.12) 305deg 360deg);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 0 24px rgba(232, 56, 245, 0.25);
+      flex-shrink: 0;
+    }
+    .donut-hole {
+      width: 74px;
+      height: 74px;
+      border-radius: 50%;
+      background: rgba(12, 15, 28, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+    .donut-hole strong { font-size: 16px; color: #fff; }
+
+    .bento-bottom {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+
+    /* ── Standard Cards & Grids ── */
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; }
+    .card { padding: 20px; margin-bottom: 18px; }
+
+    h2, h3 { margin-top: 0; color: var(--text-primary); }
+    .muted { font-size: 12px; color: var(--text-secondary); }
+
+    label { display: block; font-size: 12px; font-weight: 600; color: #cbd5e1; margin: 12px 0 6px; }
+
+    input, textarea, select {
+      width: 100%;
+      background: rgba(6, 9, 19, 0.65);
+      color: var(--text-primary);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 12px;
+      padding: 10px 13px;
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    input:focus, textarea:focus, select:focus {
+      border-color: rgba(34, 211, 238, 0.65);
+      box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.12);
+    }
+
+    textarea { min-height: 88px; resize: vertical; font-family: inherit; }
+
+    /* ── Buttons & Pills ── */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 10px 18px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      background: linear-gradient(100deg, var(--neon-magenta), var(--neon-violet));
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(232, 56, 245, 0.34);
+      transition: transform 0.15s, box-shadow 0.2s;
+    }
+
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 12px 30px rgba(232, 56, 245, 0.48); }
+
+    .btn-cyan {
+      background: linear-gradient(100deg, #06b6d4, #3b82f6);
+      box-shadow: 0 8px 22px rgba(6, 182, 212, 0.32);
+    }
+
+    .btn-green {
+      background: linear-gradient(100deg, #10b981, #059669);
+      box-shadow: 0 8px 22px rgba(16, 185, 129, 0.32);
+    }
+
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: none;
+    }
+    .btn-ghost:hover { background: rgba(255, 255, 255, 0.12); box-shadow: none; }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(34, 211, 238, 0.12);
+      color: #67e8f9;
+      border: 1px solid rgba(34, 211, 238, 0.28);
+    }
+
+    .tag.magenta {
+      background: rgba(232, 56, 245, 0.14);
+      color: #f5d0fe;
+      border-color: rgba(232, 56, 245, 0.34);
+    }
+
+    .tag.emerald {
+      background: rgba(52, 211, 153, 0.14);
+      color: #6ee7b7;
+      border-color: rgba(52, 211, 153, 0.3);
+    }
+
+    .tag.amber {
+      background: rgba(251, 191, 36, 0.14);
+      color: #fde68a;
+      border-color: rgba(251, 191, 36, 0.32);
+    }
+
+    /* ── Dropzone ── */
+    .dropzone {
+      margin-top: 14px;
+      padding: 24px;
+      text-align: center;
+      border: 1.5px dashed rgba(34, 211, 238, 0.42);
+      border-radius: 18px;
+      background: radial-gradient(circle at center, rgba(34, 211, 238, 0.08), rgba(255, 255, 255, 0.02));
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .dropzone:hover { border-color: var(--neon-magenta); }
+
+    /* ── Visual Step Pipeline Nodes ── */
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .step-node {
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-top-color: rgba(255, 255, 255, 0.22);
+      position: relative;
+    }
+
+    .step-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-size: 11px;
+    }
+
+    .step-num {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--neon-magenta), var(--neon-cyan));
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 11px;
+    }
+
+    /* ── Chat Console ── */
+    .chat-box {
+      height: 330px;
+      overflow-y: auto;
+      padding: 16px;
+      margin: 14px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .msg {
+      max-width: 78%;
+      padding: 11px 15px;
+      border-radius: 16px;
+      font-size: 13px;
+      line-height: 1.48;
+      backdrop-filter: blur(12px);
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: linear-gradient(135deg, rgba(232, 56, 245, 0.35), rgba(139, 92, 246, 0.35));
+      border: 1px solid rgba(232, 56, 245, 0.45);
+    }
+
+    .msg.bot {
+      align-self: flex-start;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .prompt-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    .chip {
+      font-size: 11px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #cbd5e1;
+      cursor: pointer;
+    }
+    .chip:hover { border-color: var(--neon-cyan); color: #fff; }
+
+    /* ── Screenshots & Lightbox ── */
+    .shot-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    .shot-grid img {
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      cursor: zoom-in;
+      transition: transform 0.2s;
+    }
+    .shot-grid img:hover { transform: scale(1.02); }
+
+    pre {
+      white-space: pre-wrap;
+      font-size: 12px;
+      color: #cbd5e1;
+      background: rgba(4, 7, 15, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 12px;
+      border-radius: 12px;
+      margin: 10px 0 0;
+    }
+
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(4, 6, 14, 0.84);
+      backdrop-filter: blur(18px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 92vw; max-height: 88vh; border-radius: 16px; border: 1px solid rgba(255,255,255,0.25); }
+
+    .login-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(5, 6, 12, 0.78);
+      backdrop-filter: blur(26px) saturate(160%);
+      -webkit-backdrop-filter: blur(26px) saturate(160%);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .login-overlay.open { display: flex; }
+    .login-card { width: 100%; max-width: 400px; padding: 28px; }
+
+    @media (max-width: 980px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar { height: auto; position: static; }
+      .bento-top, .bento-bottom, .hero-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-canvas">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <div class="app-shell">
+    <!-- LEFT FROSTED GLASS SIDEBAR -->
+    <aside class="sidebar glass">
+      <div>
+        <div class="brand-row">
+          <div class="brand-logo">⚡</div>
+          <div>
+            <div class="brand-title">Agent<span>Studio</span></div>
+            <div class="brand-sub">B2B Automation SaaS</div>
+          </div>
+        </div>
+
+        <div class="nav-label">Workspace</div>
+        <button class="nav-item active" onclick="showTab('overview', this)">✨ Overview & Analytics</button>
+        <button class="nav-item" onclick="showTab('agents', this)">🏢 Clients & AI Agents <span class="nav-badge" id="navAgentCount">0</span></button>
+        <button class="nav-item" onclick="showTab('trainer', this)">🎥 Visual Trainer <span class="nav-badge" id="navWfCount">0</span></button>
+        <button class="nav-item" onclick="showTab('console', this)">💬 Agent Test Console</button>
+        <button class="nav-item" onclick="showTab('logs', this)">🛡️ Audit & Run Logs <span class="nav-badge" id="navRunCount">0</span></button>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="glass-sub user-card">
+          <div class="avatar">L</div>
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:13px;font-weight:700;">Founder Studio</div>
+            <div class="muted" id="visionModeLabel">Vision: Checking...</div>
+          </div>
+          <button id="logoutBtn" class="btn btn-ghost" style="display:none;padding:6px 10px;font-size:11px;" onclick="doLogout()">Sign out</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-area">
+      <!-- TOP FROSTED BAR -->
+      <header class="topbar glass">
+        <div class="search-wrap">
+          <span class="search-icon">🔍</span>
+          <input id="globalSearch" placeholder="Search agents, sectors, or workflows..." oninput="renderAll()" />
+        </div>
+        <div class="topbar-right">
+          <div class="status-pill"><span class="dot-live"></span> <span id="healthPill">Connecting...</span></div>
+          <button class="btn btn-ghost" onclick="jumpTab('agents')">+ New Agent</button>
+          <button class="btn" onclick="jumpTab('trainer')">🎥 Train Robot</button>
+        </div>
+      </header>
+
+      <!-- TAB 0: OVERVIEW & ANALYTICS (GLASS BENTO) -->
+      <section id="tab-overview" class="panel active">
+        <div class="section-head">
+          <h1>Analytics & Automation Studio</h1>
+          <span class="tag magenta">Live Multi-Sector Command Center</span>
+        </div>
+
+        <div class="bento-top">
+          <div class="glass hero-stats">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+              <div style="font-size:15px;font-weight:700;">✨ Automation Velocity</div>
+              <span class="tag">Playwright + Vision Engine</span>
+            </div>
+            <div class="hero-grid">
+              <div class="kpi-stack">
+                <div class="glass-sub kpi-tile">
+                  <div class="kpi-label">Active Client Agents</div>
+                  <div class="kpi-val"><span id="kpiAgents">0</span> <span class="kpi-delta">Live</span></div>
+                </div>
+                <div class="glass-sub kpi-tile">
+                  <div class="kpi-label">Compiled Workflows</div>
+                  <div class="kpi-val"><span id="kpiWorkflows">0</span> <span class="kpi-delta">Visual</span></div>
+                </div>
+                <div class="glass-sub kpi-tile">
+                  <div class="kpi-label">Total Executions</div>
+                  <div class="kpi-val"><span id="kpiRuns">0</span></div>
+                </div>
+              </div>
+              <div class="glass-sub chart-box">
+                <div class="bars">
+                  <div class="bar-col"><div class="bar" style="height:42%"></div><div class="bar-lbl">Mon</div></div>
+                  <div class="bar-col"><div class="bar" style="height:58%"></div><div class="bar-lbl">Tue</div></div>
+                  <div class="bar-col"><div class="bar" style="height:50%"></div><div class="bar-lbl">Wed</div></div>
+                  <div class="bar-col"><div class="bar peak" style="height:92%"></div><div class="bar-lbl">Thu</div></div>
+                  <div class="bar-col"><div class="bar" style="height:64%"></div><div class="bar-lbl">Fri</div></div>
+                  <div class="bar-col"><div class="bar" style="height:72%"></div><div class="bar-lbl">Sat</div></div>
+                  <div class="bar-col"><div class="bar" style="height:48%"></div><div class="bar-lbl">Sun</div></div>
+                </div>
+                <div class="muted" style="margin-top:10px;display:flex;justify-content:space-between;">
+                  <span>Visual Workflows Trained & Replayed</span>
+                  <span style="color:#f0abfc;font-weight:700;">Peak: Automated Filing</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="bento-side">
+            <div class="glass widget-card">
+              <div class="widget-title"><span>🏛️ Sector Coverage</span> <span class="tag">4 Verticals</span></div>
+              <div id="sectorMeters"></div>
+            </div>
+
+            <div class="glass widget-card">
+              <div class="widget-title"><span>🛡️ Governance & Approval</span></div>
+              <div class="donut-wrap">
+                <div class="donut-ring">
+                  <div class="donut-hole"><strong id="donutTotal">100%</strong><span>Guarded</span></div>
+                </div>
+                <div style="flex:1;font-size:12px;display:flex;flex-direction:column;gap:8px;">
+                  <div style="display:flex;justify-content:space-between;"><span>🟣 Human-Gated</span><strong id="gatedCount">0</strong></div>
+                  <div style="display:flex;justify-content:space-between;"><span>🔵 Autonomous</span><strong id="autoCount">0</strong></div>
+                  <div style="display:flex;justify-content:space-between;"><span>🟢 Completed Runs</span><strong id="doneRunsCount">0</strong></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bento-bottom">
+          <div class="glass widget-card">
+            <div class="widget-title"><span>🤖 Deployed Client Robots</span> <button class="btn btn-ghost" style="padding:5px 11px;font-size:11px;" onclick="jumpTab('agents')">Manage All</button></div>
+            <div id="overviewAgents"></div>
+          </div>
+          <div class="glass widget-card">
+            <div class="widget-title"><span>⚡ Ready-to-Run Workflows</span> <button class="btn btn-ghost" style="padding:5px 11px;font-size:11px;" onclick="jumpTab('trainer')">Open Trainer</button></div>
+            <div id="overviewWorkflows"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 1: CLIENTS & AGENTS -->
+      <section id="tab-agents" class="panel">
+        <div class="section-head">
+          <h1>Clients & Multi-Sector AI Agents</h1>
+          <span class="tag">Lawyers • Notaries • Banks • Sales</span>
+        </div>
+
+        <div class="grid" id="agentsGrid" style="margin-bottom:20px;"></div>
+
+        <div class="glass card">
+          <h3>➕ Deploy New Client AI Agent</h3>
+          <div class="grid">
+            <div><label>Agent Name</label><input id="a_name" placeholder="e.g. LexCounsel AI" /></div>
+            <div><label>Client Organization</label><input id="a_client" placeholder="e.g. Cabinet Dupont" /></div>
+            <div><label>Industry / Sector</label>
+              <select id="a_sector">
+                <option>Legal / Law Firm</option>
+                <option>Notary / Real Estate</option>
+                <option>Banking & Compliance</option>
+                <option>Sales & CRM</option>
+                <option>Custom Enterprise</option>
+              </select>
+            </div>
+            <div><label>Human Approval Gate</label>
+              <select id="a_approval">
+                <option value="true">Required (Recommended for Legal/Banking)</option>
+                <option value="false">Autonomous (Sales / Low-risk)</option>
+              </select>
+            </div>
+          </div>
+          <label>Agent System Instructions</label>
+          <textarea id="a_prompt" placeholder="Describe the agent's role, compliance rules, and daily workflows..."></textarea>
+          <button class="btn" style="margin-top:14px;" onclick="createAgent()">Save Client Agent</button>
+          <div id="agentStatus" class="muted" style="margin-top:8px;"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: VISUAL WORKFLOW TRAINER -->
+      <section id="tab-trainer" class="panel">
+        <div class="section-head">
+          <h1>Visual Workflow Trainer</h1>
+          <span class="tag magenta">Screen Recording & Screenshot Compiler</span>
+        </div>
+
+        <div class="glass card">
+          <h3>🎥 Teach a Robot by Showing Screenshots or Video</h3>
+          <p class="muted">Upload a screen-recording video (<code>.mp4</code>, <code>.webm</code>) or step-by-step screenshots (<code>.png</code>, <code>.jpg</code>). The Vision compiler turns what it sees into an executable Playwright pipeline.</p>
+          <div class="grid">
+            <div><label>Assign to Agent</label><select id="w_agent"></select></div>
+            <div><label>Workflow Name</label><input id="w_name" placeholder="e.g. Court Portal Case Filing" /></div>
+            <div><label>Target Web App URL</label><input id="w_url" placeholder="https://example.com" /></div>
+            <div><label>Human Approval Gate</label>
+              <select id="w_approval"><option value="false">No (Run Immediately)</option><option value="true">Yes (Pause for Approval)</option></select>
+            </div>
+          </div>
+          <label>Task Instructions (Optional)</label>
+          <input id="w_notes" placeholder="e.g. Log in, open New Case, fill client name, click Submit" />
+
+          <div class="dropzone">
+            <div style="font-size:24px;margin-bottom:6px;">🎬 📸</div>
+            <div style="font-weight:700;margin-bottom:6px;">Drop Screen Recording or Screenshots (up to 10 files)</div>
+            <input type="file" id="w_files" multiple accept="image/*,video/*" style="max-width:360px;margin:0 auto;" />
+          </div>
+
+          <button class="btn" style="margin-top:16px;" onclick="trainWorkflow()">✨ Extract Visual Workflow</button>
+          <div id="trainStatus" class="muted" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="glass card">
+          <h3>Compiled Visual Pipelines</h3>
+          <div id="workflowsList"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: AGENT TEST CONSOLE -->
+      <section id="tab-console" class="panel">
+        <div class="section-head">
+          <h1>Agent Test Console</h1>
+          <span class="tag emerald">Interactive Sandbox</span>
+        </div>
+
+        <div class="glass card">
+          <label>Select Client Agent</label>
+          <select id="c_agent"></select>
+          <div class="glass-sub chat-box" id="chatBox"></div>
+          <div class="prompt-chips">
+            <span class="chip" onclick="quickPrompt('What workflows can you automate for me?')">💡 List capabilities</span>
+            <span class="chip" onclick="quickPrompt('run workflow')">▶ Trigger workflow</span>
+            <span class="chip" onclick="quickPrompt('Summarize your compliance guardrails')">🛡️ Check guardrails</span>
+          </div>
+          <div style="display:flex;gap:10px;">
+            <input id="c_input" placeholder="Ask a question or type 'run workflow'..." onkeydown="if(event.key==='Enter')sendChat()" />
+            <button class="btn" onclick="sendChat()">Send</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: AUDIT & RUN LOGS -->
+      <section id="tab-logs" class="panel">
+        <div class="section-head">
+          <h1>Audit Trail & Live Playwright Screenshots</h1>
+          <span class="tag">Step-by-Step Proof</span>
+        </div>
+        <div class="glass card">
+          <div id="runsList"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- LIGHTBOX FOR SCREENSHOTS -->
+  <div class="lightbox" id="lightbox" onclick="this.classList.remove('open')">
+    <img id="lightboxImg" src="" alt="Run screenshot" />
+  </div>
+
+  <!-- GLASSMORPHISM LOGIN GATE -->
+  <div class="login-overlay" id="loginOverlay">
+    <div class="glass login-card">
+      <div class="brand-row" style="padding-bottom:14px;margin-bottom:14px;">
+        <div class="brand-logo">⚡</div>
+        <div>
+          <div class="brand-title">Agent<span>Studio</span> B2B</div>
+          <div class="brand-sub">Protected Workspace</div>
+        </div>
+      </div>
+      <h3 style="margin-bottom:6px;">Admin Sign In</h3>
+      <p class="muted" style="margin-top:0;">Enter your studio password to manage client AI agents and workflows.</p>
+      <label>Admin Password</label>
+      <input id="loginPassword" type="password" placeholder="••••••••••••" onkeydown="if(event.key==='Enter')doLogin()" />
+      <button class="btn" style="width:100%;margin-top:16px;" onclick="doLogin()">Unlock Studio</button>
+      <div id="loginError" class="muted" style="color:#fda4af;margin-top:10px;"></div>
+    </div>
+  </div>
+
+<script>
+  let state = { agents: [], workflows: [], runs: [], health: {} };
+
+  function showTab(id, btn) {
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.nav-item').forEach(t => t.classList.remove('active'));
+    document.getElementById('tab-' + id).classList.add('active');
+    if (btn) btn.classList.add('active');
+  }
+
+  function jumpTab(id) {
+    const map = { overview: 0, agents: 1, trainer: 2, console: 3, logs: 4 };
+    const btns = document.querySelectorAll('.nav-item');
+    showTab(id, btns[map[id]]);
+  }
+
+  function openLightbox(src) {
+    document.getElementById('lightboxImg').src = src;
+    document.getElementById('lightbox').classList.add('open');
+  }
+
+  async function refresh() {
+    const h = await fetch('/api/health').then(r => r.json());
+    state.health = h;
+    document.getElementById('healthPill').textContent =
+      'Online • ' + h.agents + ' Agents • ' + h.workflows + ' Workflows';
+    document.getElementById('visionModeLabel').textContent =
+      'Vision: ' + (h.geminiConfigured ? 'Gemini 3.8 Active' : 'Preview Mode');
+
+    const [ag, wf, rn] = await Promise.all([
+      fetch('/api/agents').then(r => r.json()),
+      fetch('/api/workflows').then(r => r.json()),
+      fetch('/api/runs').then(r => r.json()),
+    ]);
+    state.agents = ag.agents || [];
+    state.workflows = wf.workflows || [];
+    state.runs = rn.runs || [];
+
+    renderAll();
+  }
+
+  function renderAll() {
+    const q = (document.getElementById('globalSearch').value || '').trim().toLowerCase();
+    const agents = state.agents.filter(a => !q || (a.name + ' ' + a.sector + ' ' + a.clientName).toLowerCase().includes(q));
+    const workflows = state.workflows.filter(w => !q || (w.name + ' ' + (w.notes || '')).toLowerCase().includes(q));
+
+    // Sidebar badges & KPIs
+    document.getElementById('navAgentCount').textContent = state.agents.length;
+    document.getElementById('navWfCount').textContent = state.workflows.length;
+    document.getElementById('navRunCount').textContent = state.runs.length;
+    document.getElementById('kpiAgents').textContent = state.agents.length;
+    document.getElementById('kpiWorkflows').textContent = state.workflows.length;
+    document.getElementById('kpiRuns').textContent = state.runs.length;
+
+    const gated = state.agents.filter(a => a.requiresApproval).length;
+    const auto = state.agents.length - gated;
+    document.getElementById('gatedCount').textContent = gated;
+    document.getElementById('autoCount').textContent = auto;
+    document.getElementById('doneRunsCount').textContent = state.runs.filter(r => r.status === 'completed').length;
+    document.getElementById('donutTotal').textContent = state.agents.length ? Math.round((gated / state.agents.length) * 100) + '%' : '100%';
+
+    // Sector Dot Meters
+    const sectors = [
+      { label: 'Legal & Courts', match: 'Legal', pips: 9 },
+      { label: 'Notary & Deeds', match: 'Notary', pips: 8 },
+      { label: 'Banking & KYC', match: 'Bank', pips: 9 },
+      { label: 'Sales & CRM', match: 'Sales', pips: 7 },
+    ];
+    document.getElementById('sectorMeters').innerHTML = sectors.map(s => {
+      const pips = Array.from({ length: 10 }, (_, i) => '<span class="dot-pip ' + (i < s.pips ? 'on' : '') + '"></span>').join('');
+      return '<div class="dot-row"><span>' + s.label + '</span><div class="dot-track">' + pips + '</div></div>';
+    }).join('');
+
+    // Overview quick lists
+    document.getElementById('overviewAgents').innerHTML = agents.slice(0, 4).map(a =>
+      '<div class="glass-sub" style="padding:12px 14px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;">' +
+        '<div><strong>' + a.name + '</strong><div class="muted">' + a.clientName + ' • ' + a.sector + '</div></div>' +
+        '<span class="tag ' + (a.requiresApproval ? 'magenta' : 'emerald') + '">' + (a.requiresApproval ? 'Gated' : 'Auto') + '</span>' +
+      '</div>'
+    ).join('');
+
+    document.getElementById('overviewWorkflows').innerHTML = workflows.slice(0, 4).map(w =>
+      '<div class="glass-sub" style="padding:12px 14px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;">' +
+        '<div><strong>' + w.name + '</strong><div class="muted">' + w.steps.length + ' visual steps • ' + w.sourceType + '</div></div>' +
+        '<button class="btn btn-green" style="padding:6px 12px;font-size:11px;" onclick="runWorkflow(\'' + w.id + '\')">▶ Run</button>' +
+      '</div>'
+    ).join('');
+
+    // Agents Grid
+    document.getElementById('agentsGrid').innerHTML = agents.map(a =>
+      '<div class="glass card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;">' +
+        '<div>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+            '<span class="tag">' + a.sector + '</span>' +
+            '<span class="tag ' + (a.requiresApproval ? 'amber' : 'emerald') + '">' + (a.requiresApproval ? 'Approval Gate' : 'Autonomous') + '</span>' +
+          '</div>' +
+          '<h3 style="margin:12px 0 4px;">' + a.name + '</h3>' +
+          '<div class="muted" style="margin-bottom:10px;">' + a.clientName + '</div>' +
+          '<p style="font-size:12px;color:#cbd5e1;line-height:1.5;margin:0 0 14px;">' + a.systemPrompt + '</p>' +
+        '</div>' +
+        '<div style="display:flex;gap:8px;">' +
+          '<button class="btn btn-ghost" style="flex:1;padding:8px;font-size:12px;" onclick="testAgent(\'' + a.id + '\')">💬 Test</button>' +
+          '<button class="btn btn-cyan" style="flex:1;padding:8px;font-size:12px;" onclick="trainForAgent(\'' + a.id + '\')">🎥 Train</button>' +
+        '</div>' +
+      '</div>'
+    ).join('');
+
+    // Selects
+    const opts = state.agents.map(a => '<option value="' + a.id + '">' + a.name + ' (' + a.sector + ')</option>').join('');
+    const wSel = document.getElementById('w_agent');
+    const cSel = document.getElementById('c_agent');
+    const prevW = wSel.value;
+    const prevC = cSel.value;
+    wSel.innerHTML = opts;
+    cSel.innerHTML = opts;
+    if (prevW) wSel.value = prevW;
+    if (prevC) cSel.value = prevC;
+
+    // Workflows Visual Pipeline
+    document.getElementById('workflowsList').innerHTML = workflows.map(w =>
+      '<div class="glass-sub" style="padding:16px;margin-bottom:14px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">' +
+          '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+            '<strong style="font-size:15px;">' + w.name + '</strong>' +
+            '<span class="tag magenta">' + w.sourceType + '</span>' +
+            '<span class="tag">' + w.steps.length + ' steps</span>' +
+            (w.requiresApproval ? '<span class="tag amber">Approval Required</span>' : '') +
+          '</div>' +
+          '<button class="btn btn-green" onclick="runWorkflow(\'' + w.id + '\')">▶ Run Live (Playwright)</button>' +
+        '</div>' +
+        (w.notes ? '<div class="muted" style="margin-top:8px;">' + w.notes + '</div>' : '') +
+        '<div class="pipeline">' +
+          w.steps.map((s, i) =>
+            '<div class="step-node">' +
+              '<div class="step-head"><span class="step-num">' + (i + 1) + '</span><span class="tag">' + s.action + '</span></div>' +
+              '<div style="font-size:12px;font-weight:700;margin-bottom:3px;">' + (s.description || s.action) + '</div>' +
+              '<div class="muted" style="word-break:break-all;">' + (s.target || '') + (s.value ? ' → ' + s.value : '') + '</div>' +
+            '</div>'
+          ).join('') +
+        '</div>' +
+      '</div>'
+    ).join('');
+
+    // Audit Runs
+    document.getElementById('runsList').innerHTML = state.runs.length === 0
+      ? '<div class="muted">No workflow runs yet. Click "▶ Run Live" on any workflow to capture live Playwright screenshots!</div>'
+      : state.runs.map(r =>
+          '<div class="glass-sub" style="padding:16px;margin-bottom:14px;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">' +
+              '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                '<strong>' + r.workflowName + '</strong>' +
+                '<span class="tag ' + (r.status === 'completed' ? 'emerald' : (r.status === 'awaiting_approval' ? 'amber' : 'magenta')) + '">' + r.status + '</span>' +
+                '<span class="muted">' + new Date(r.startedAt).toLocaleString() + '</span>' +
+              '</div>' +
+              (r.status === 'awaiting_approval' ? '<button class="btn btn-green" onclick="approveRun(\'' + r.id + '\')">✅ Approve & Execute</button>' : '') +
+            '</div>' +
+            '<pre>' + (r.logs || []).join('\n') + '</pre>' +
+            (r.screenshots?.length ? '<div class="shot-grid">' + r.screenshots.map(s => '<img src="' + s + '" onclick="openLightbox(\'' + s + '\')" />').join('') + '</div>' : '') +
+          '</div>'
+        ).join('');
+  }
+
+  function testAgent(id) {
+    document.getElementById('c_agent').value = id;
+    jumpTab('console');
+  }
+
+  function trainForAgent(id) {
+    document.getElementById('w_agent').value = id;
+    jumpTab('trainer');
+  }
+
+  function quickPrompt(txt) {
+    document.getElementById('c_input').value = txt;
+    sendChat();
+  }
+
+  async function createAgent() {
+    const res = await fetch('/api/agents', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: document.getElementById('a_name').value,
+        clientName: document.getElementById('a_client').value,
+        sector: document.getElementById('a_sector').value,
+        requiresApproval: document.getElementById('a_approval').value === 'true',
+        systemPrompt: document.getElementById('a_prompt').value,
+      })
+    }).then(r => r.json());
+    document.getElementById('agentStatus').textContent = res.success ? '✅ Client agent deployed!' : '❌ Error';
+    async function bootAuth() {
+    const me = await fetch('/api/auth/me').then(r => r.json());
+    if (me.authRequired) {
+      document.getElementById('logoutBtn').style.display = 'inline-flex';
+    }
+    if (me.authRequired && !me.authenticated) {
+      document.getElementById('loginOverlay').classList.add('open');
+      return;
+    }
+    document.getElementById('loginOverlay').classList.remove('open');
+    await refresh();
+  }
+
+  async function doLogin() {
+    const pw = document.getElementById('loginPassword').value;
+    const errEl = document.getElementById('loginError');
+    errEl.textContent = '';
+    const res = await fetch('/api/auth/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw })
+    }).then(r => r.json());
+    if (!res.success) {
+      errEl.textContent = 'Invalid password. Please try again.';
+      return;
+    }
+    document.getElementById('loginPassword').value = '';
+    document.getElementById('loginOverlay').classList.remove('open');
+    await refresh();
+  }
+
+  async function doLogout() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    document.getElementById('loginOverlay').classList.add('open');
+  }
+
+  bootAuth();
+  }
+
+  async function trainWorkflow() {
+    document.getElementById('trainStatus').textContent = '⏳ Analyzing uploaded media & compiling visual pipeline...';
+    const fd = new FormData();
+    fd.append('agentId', document.getElementById('w_agent').value);
+    fd.append('workflowName', document.getElementById('w_name').value);
+    fd.append('targetUrl', document.getElementById('w_url').value);
+    fd.append('instructions', document.getElementById('w_notes').value);
+    fd.append('requiresApproval', document.getElementById('w_approval').value);
+    for (const f of document.getElementById('w_files').files) {
+      fd.append('media', f);
+    }
+    const res = await fetch('/api/workflows/train', { method: 'POST', body: fd }).then(r => r.json());
+    document.getElementById('trainStatus').textContent = res.success
+      ? '✅ Compiled visual pipeline (' + res.mode + ') — ready below!'
+      : ('❌ ' + res.error);
+    async function bootAuth() {
+    const me = await fetch('/api/auth/me').then(r => r.json());
+    if (me.authRequired) {
+      document.getElementById('logoutBtn').style.display = 'inline-flex';
+    }
+    if (me.authRequired && !me.authenticated) {
+      document.getElementById('loginOverlay').classList.add('open');
+      return;
+    }
+    document.getElementById('loginOverlay').classList.remove('open');
+    await refresh();
+  }
+
+  async function doLogin() {
+    const pw = document.getElementById('loginPassword').value;
+    const errEl = document.getElementById('loginError');
+    errEl.textContent = '';
+    const res = await fetch('/api/auth/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw })
+    }).then(r => r.json());
+    if (!res.success) {
+      errEl.textContent = 'Invalid password. Please try again.';
+      return;
+    }
+    document.getElementById('loginPassword').value = '';
+    document.getElementById('loginOverlay').classList.remove('open');
+    await refresh();
+  }
+
+  async function doLogout() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    document.getElementById('loginOverlay').classList.add('open');
+  }
+
+  bootAuth();
+  }
+
+  async function runWorkflow(id) {
+    await fetch('/api/workflows/' + id + '/run', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ approved: false })
+    });
+    await refresh();
+    jumpTab('logs');
+  }
+
+  async function approveRun(id) {
+    await fetch('/api/runs/' + id + '/approve', { method: 'POST' });
+    async function bootAuth() {
+    const me = await fetch('/api/auth/me').then(r => r.json());
+    if (me.authRequired) {
+      document.getElementById('logoutBtn').style.display = 'inline-flex';
+    }
+    if (me.authRequired && !me.authenticated) {
+      document.getElementById('loginOverlay').classList.add('open');
+      return;
+    }
+    document.getElementById('loginOverlay').classList.remove('open');
+    await refresh();
+  }
+
+  async function doLogin() {
+    const pw = document.getElementById('loginPassword').value;
+    const errEl = document.getElementById('loginError');
+    errEl.textContent = '';
+    const res = await fetch('/api/auth/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw })
+    }).then(r => r.json());
+    if (!res.success) {
+      errEl.textContent = 'Invalid password. Please try again.';
+      return;
+    }
+    document.getElementById('loginPassword').value = '';
+    document.getElementById('loginOverlay').classList.remove('open');
+    await refresh();
+  }
+
+  async function doLogout() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    document.getElementById('loginOverlay').classList.add('open');
+  }
+
+  bootAuth();
+  }
+
+  async function sendChat() {
+    const input = document.getElementById('c_input');
+    const msg = input.value.trim();
+    if (!msg) return;
+    input.value = '';
+    const box = document.getElementById('chatBox');
+    box.innerHTML += '<div class="msg user">' + msg + '</div>';
+    const res = await fetch('/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentId: document.getElementById('c_agent').value, message: msg })
+    }).then(r => r.json());
+    box.innerHTML += '<div class="msg bot">' + (res.reply || '') + '</div>';
+    box.scrollTop = box.scrollHeight;
+    if (res.run) refresh();
+  }
+
+  async function bootAuth() {
+    const me = await fetch('/api/auth/me').then(r => r.json());
+    if (me.authRequired) {
+      document.getElementById('logoutBtn').style.display = 'inline-flex';
+    }
+    if (me.authRequired && !me.authenticated) {
+      document.getElementById('loginOverlay').classList.add('open');
+      return;
+    }
+    document.getElementById('loginOverlay').classList.remove('open');
+    await refresh();
+  }
+
+  async function doLogin() {
+    const pw = document.getElementById('loginPassword').value;
+    const errEl = document.getElementById('loginError');
+    errEl.textContent = '';
+    const res = await fetch('/api/auth/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw })
+    }).then(r => r.json());
+    if (!res.success) {
+      errEl.textContent = 'Invalid password. Please try again.';
+      return;
+    }
+    document.getElementById('loginPassword').value = '';
+    document.getElementById('loginOverlay').classList.remove('open');
+    await refresh();
+  }
+
+  async function doLogout() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    document.getElementById('loginOverlay').classList.add('open');
+  }
+
+  bootAuth();
+</script>
+</body>
+</html>
