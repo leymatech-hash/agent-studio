@@ -6,10 +6,11 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 
-const db = require('./src/store/db');
-const { extractWorkflowFromMedia } = require('./src/vision/workflowTrainer');
-const { executeWorkflow } = require('./src/runner/workflowRunner');
-const { chatWithAgent } = require('./src/chat/agentChat');
+const loadMod = (nested, flat) => require(fs.existsSync(path.join(__dirname, nested + '.js')) ? nested : flat);
+const db = loadMod('./src/store/db', './db');
+const { extractWorkflowFromMedia } = loadMod('./src/vision/workflowTrainer', './workflowTrainer');
+const { executeWorkflow } = loadMod('./src/runner/workflowRunner', './workflowRunner');
+const { chatWithAgent } = loadMod('./src/chat/agentChat', './agentChat');
 
 const app = express();
 app.use(cors());
@@ -19,8 +20,16 @@ const UPLOADS_DIR = path.resolve(__dirname, 'uploads/media');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 const upload = multer({ dest: UPLOADS_DIR, limits: { fileSize: 25 * 1024 * 1024 } });
 
-app.use(express.static(path.resolve(__dirname, 'public')));
-app.use('/uploads', express.static(path.resolve(__dirname, 'uploads')));
+if (fs.existsSync(path.join(__dirname, 'public'))) {
+  app.use(express.static(path.resolve(__dirname, 'public')));
+}
+app.get('/', (req, res) => {
+  const htmlPath = fs.existsSync(path.join(__dirname, 'public/index.html'))
+    ? path.join(__dirname, 'public/index.html')
+    : path.join(__dirname, 'index.html');
+  res.sendFile(htmlPath);
+});
+app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
 
 // ── Session Authentication (Active when ADMIN_PASSWORD is set) ───────────────
 const SESSION_COOKIE = 'agentstudio_session';

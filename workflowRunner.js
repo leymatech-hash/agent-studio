@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
 
-const RUNS_DIR = path.resolve(__dirname, '../../uploads/runs');
+const RUNS_DIR = path.resolve(process.cwd(), 'uploads/runs');
 
 /**
  * Execute a compiled workflow using headless Playwright Chromium,

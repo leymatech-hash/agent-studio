@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { Pool } = require('pg');
 
-const DB_PATH = path.resolve(__dirname, '../../data/studio.json');
+const DB_PATH = path.resolve(process.cwd(), 'data/studio.json');
 
 const SEED_DATA = {
   agents: [
