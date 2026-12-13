@@ -1060,7 +1060,7 @@
     document.getElementById('overviewWorkflows').innerHTML = workflows.slice(0, 4).map(w =>
       '<div class="glass-sub" style="padding:12px 14px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;">' +
         '<div><strong>' + w.name + '</strong><div class="muted">' + w.steps.length + ' visual steps • ' + w.sourceType + '</div></div>' +
-        '<button class="btn btn-green" style="padding:6px 12px;font-size:11px;" onclick="runWorkflow(\'' + w.id + '\')">▶ Run</button>' +
+        '<button class="btn btn-green" style="padding:6px 12px;font-size:11px;" onclick="runWorkflow(\'' + w.id + '\', this)">▶ Run</button>' +
       '</div>'
     ).join('');
 
@@ -1104,7 +1104,7 @@
             '<span class="tag">' + w.steps.length + ' steps</span>' +
             (w.requiresApproval ? '<span class="tag amber">Approval Required</span>' : '') +
           '</div>' +
-          '<button class="btn btn-green" onclick="runWorkflow(\'' + w.id + '\')">▶ Run Live (Playwright)</button>' +
+          '<button class="btn btn-green" onclick="runWorkflow(\'' + w.id + '\', this)">▶ Run Live (Playwright)</button>' +
         '</div>' +
         (w.notes ? '<div class="muted" style="margin-top:8px;">' + w.notes + '</div>' : '') +
         '<div class="pipeline">' +
@@ -1165,42 +1165,7 @@
       })
     }).then(r => r.json());
     document.getElementById('agentStatus').textContent = res.success ? '✅ Client agent deployed!' : '❌ Error';
-    async function bootAuth() {
-    const me = await fetch('/api/auth/me').then(r => r.json());
-    if (me.authRequired) {
-      document.getElementById('logoutBtn').style.display = 'inline-flex';
-    }
-    if (me.authRequired && !me.authenticated) {
-      document.getElementById('loginOverlay').classList.add('open');
-      return;
-    }
-    document.getElementById('loginOverlay').classList.remove('open');
     await refresh();
-  }
-
-  async function doLogin() {
-    const pw = document.getElementById('loginPassword').value;
-    const errEl = document.getElementById('loginError');
-    errEl.textContent = '';
-    const res = await fetch('/api/auth/login', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: pw })
-    }).then(r => r.json());
-    if (!res.success) {
-      errEl.textContent = 'Invalid password. Please try again.';
-      return;
-    }
-    document.getElementById('loginPassword').value = '';
-    document.getElementById('loginOverlay').classList.remove('open');
-    await refresh();
-  }
-
-  async function doLogout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    document.getElementById('loginOverlay').classList.add('open');
-  }
-
-  bootAuth();
   }
 
   async function trainWorkflow() {
@@ -1218,90 +1183,31 @@
     document.getElementById('trainStatus').textContent = res.success
       ? '✅ Compiled visual pipeline (' + res.mode + ') — ready below!'
       : ('❌ ' + res.error);
-    async function bootAuth() {
-    const me = await fetch('/api/auth/me').then(r => r.json());
-    if (me.authRequired) {
-      document.getElementById('logoutBtn').style.display = 'inline-flex';
-    }
-    if (me.authRequired && !me.authenticated) {
-      document.getElementById('loginOverlay').classList.add('open');
-      return;
-    }
-    document.getElementById('loginOverlay').classList.remove('open');
     await refresh();
   }
 
-  async function doLogin() {
-    const pw = document.getElementById('loginPassword').value;
-    const errEl = document.getElementById('loginError');
-    errEl.textContent = '';
-    const res = await fetch('/api/auth/login', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: pw })
-    }).then(r => r.json());
-    if (!res.success) {
-      errEl.textContent = 'Invalid password. Please try again.';
-      return;
+  async function runWorkflow(id, btn) {
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Running...';
     }
-    document.getElementById('loginPassword').value = '';
-    document.getElementById('loginOverlay').classList.remove('open');
-    await refresh();
-  }
-
-  async function doLogout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    document.getElementById('loginOverlay').classList.add('open');
-  }
-
-  bootAuth();
-  }
-
-  async function runWorkflow(id) {
-    await fetch('/api/workflows/' + id + '/run', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ approved: false })
-    });
-    await refresh();
-    jumpTab('logs');
+    try {
+      await fetch('/api/workflows/' + id + '/run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ approved: false })
+      });
+      await refresh();
+      jumpTab('logs');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '▶ Run';
+      }
+    }
   }
 
   async function approveRun(id) {
     await fetch('/api/runs/' + id + '/approve', { method: 'POST' });
-    async function bootAuth() {
-    const me = await fetch('/api/auth/me').then(r => r.json());
-    if (me.authRequired) {
-      document.getElementById('logoutBtn').style.display = 'inline-flex';
-    }
-    if (me.authRequired && !me.authenticated) {
-      document.getElementById('loginOverlay').classList.add('open');
-      return;
-    }
-    document.getElementById('loginOverlay').classList.remove('open');
     await refresh();
-  }
-
-  async function doLogin() {
-    const pw = document.getElementById('loginPassword').value;
-    const errEl = document.getElementById('loginError');
-    errEl.textContent = '';
-    const res = await fetch('/api/auth/login', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: pw })
-    }).then(r => r.json());
-    if (!res.success) {
-      errEl.textContent = 'Invalid password. Please try again.';
-      return;
-    }
-    document.getElementById('loginPassword').value = '';
-    document.getElementById('loginOverlay').classList.remove('open');
-    await refresh();
-  }
-
-  async function doLogout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    document.getElementById('loginOverlay').classList.add('open');
-  }
-
-  bootAuth();
   }
 
   async function sendChat() {
