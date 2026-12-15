@@ -929,6 +929,7 @@
           <div class="glass-sub chat-box" id="chatBox"></div>
           <div class="prompt-chips">
             <span class="chip" onclick="quickPrompt('What workflows can you automate for me?')">💡 List capabilities</span>
+            <span class="chip" onclick="quickPrompt('Bonjour, comment pouvez-vous m\'aider en français ?')">🇫🇷 Tester en français</span>
             <span class="chip" onclick="quickPrompt('run workflow')">▶ Trigger workflow</span>
             <span class="chip" onclick="quickPrompt('Summarize your compliance guardrails')">🛡️ Check guardrails</span>
           </div>
@@ -1216,14 +1217,36 @@
     if (!msg) return;
     input.value = '';
     const box = document.getElementById('chatBox');
-    box.innerHTML += '<div class="msg user">' + msg + '</div>';
-    const res = await fetch('/api/chat', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agentId: document.getElementById('c_agent').value, message: msg })
-    }).then(r => r.json());
-    box.innerHTML += '<div class="msg bot">' + (res.reply || '') + '</div>';
+    const uDiv = document.createElement('div');
+    uDiv.className = 'msg user';
+    uDiv.textContent = msg;
+    box.appendChild(uDiv);
+
+    const bDiv = document.createElement('div');
+    bDiv.className = 'msg bot';
+    bDiv.textContent = '⏳ Thinking...';
+    box.appendChild(bDiv);
     box.scrollTop = box.scrollHeight;
-    if (res.run) refresh();
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25000);
+    try {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({ agentId: document.getElementById('c_agent').value, message: msg })
+      }).then(r => r.json());
+      bDiv.textContent = res.reply || res.error || 'No response received.';
+      if (res.run) refresh();
+    } catch (err) {
+      bDiv.textContent = err.name === 'AbortError'
+        ? '⚠️ Request timed out after 25s. Please try again.'
+        : ('⚠️ Error: ' + err.message);
+    } finally {
+      clearTimeout(timer);
+      box.scrollTop = box.scrollHeight;
+    }
   }
 
   async function bootAuth() {

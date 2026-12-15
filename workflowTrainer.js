@@ -21,7 +21,7 @@ Return ONLY valid JSON with this exact schema:
  * Extract an executable Playwright workflow from uploaded screenshots or screen-recording video.
  */
 async function extractWorkflowFromMedia({ files = [], workflowName = '', targetUrl = '', instructions = '' }) {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   const mediaParts = [];
 
   for (const f of files) {
@@ -47,17 +47,25 @@ async function extractWorkflowFromMedia({ files = [], workflowName = '', targetU
         instructions ? `Additional user instructions: ${instructions}` : '',
       ].filter(Boolean).join('\n\n');
 
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: userContext }, ...mediaParts] }],
-            generationConfig: { response_mime_type: 'application/json' },
-          }),
-        }
-      );
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 45000);
+      let res;
+      try {
+        res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: userContext }, ...mediaParts] }],
+              generationConfig: { response_mime_type: 'application/json' },
+            }),
+          }
+        );
+      } finally {
+        clearTimeout(timer);
+      }
 
       const data = await res.json();
       const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
