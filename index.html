@@ -733,6 +733,7 @@
         <button class="nav-item" onclick="showTab('trainer', this)">🎥 Visual Trainer <span class="nav-badge" id="navWfCount">0</span></button>
         <button class="nav-item" onclick="showTab('console', this)">💬 Agent Test Console</button>
         <button class="nav-item" onclick="showTab('logs', this)">🛡️ Audit & Run Logs <span class="nav-badge" id="navRunCount">0</span></button>
+        <button class="nav-item" onclick="showTab('vault', this)">🔐 Credentials Vault <span class="nav-badge" id="navVaultCount">0</span></button>
         <button id="navUsersBtn" class="nav-item" style="display:none;" onclick="showTab('accounts', this)">👥 Client Accounts <span class="nav-badge" id="navUsersCount">0</span></button>
       </div>
 
@@ -959,6 +960,45 @@
         </div>
       </section>
 
+      <!-- TAB 4.5: ENCRYPTED CREDENTIALS VAULT & WHATSAPP BUILDER -->
+      <section id="tab-vault" class="panel">
+        <div class="section-head">
+          <h1>Encrypted Credentials Vault</h1>
+          <span class="tag emerald">AES-256-GCM Encrypted</span>
+        </div>
+
+        <div class="glass card">
+          <h3>🔐 Save Portal / Website Credentials</h3>
+          <p class="muted">Store client portal logins securely. Reference them in any workflow step using <code>{{vault.LABEL.username}}</code> and <code>{{vault.LABEL.password}}</code> — passwords are never shown in logs.</p>
+          <div class="grid">
+            <div><label>Credential Label (no spaces)</label><input id="v_label" placeholder="e.g. court_portal" /></div>
+            <div><label>Website / Portal URL</label><input id="v_url" placeholder="https://portal.example.com/login" /></div>
+            <div><label>Username / Email</label><input id="v_user" placeholder="user@firm.com" /></div>
+            <div><label>Password / API Secret</label><input id="v_secret" type="password" placeholder="••••••••••••" /></div>
+          </div>
+          <button class="btn" style="margin-top:14px;" onclick="saveVaultCred()">Save Encrypted Credential</button>
+          <div id="vaultStatus" class="muted" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="glass card">
+          <h3>Saved Vault Entries</h3>
+          <div id="vaultList"></div>
+        </div>
+
+        <div class="glass card">
+          <h3>📲 Quick WhatsApp Delivery Workflow</h3>
+          <p class="muted">Create a ready-to-run workflow that opens a website, optionally logs in with a Vault credential, and sends a WhatsApp message to a phone number (requires <code>WHATSAPP_TOKEN</code> &amp; <code>WHATSAPP_PHONE_NUMBER_ID</code> on Render for live delivery).</p>
+          <div class="grid">
+            <div><label>Assign to Agent</label><select id="wa_agent"></select></div>
+            <div><label>Target Website URL</label><input id="wa_url" placeholder="https://example.com" /></div>
+            <div><label>Recipient Phone (with country code)</label><input id="wa_phone" placeholder="+22774353586" /></div>
+            <div><label>WhatsApp Message Body</label><input id="wa_msg" placeholder="Test completed on portal!" /></div>
+          </div>
+          <button class="btn btn-green" style="margin-top:14px;" onclick="createWhatsAppWorkflow()">Create Website → WhatsApp Workflow</button>
+          <div id="waStatus" class="muted" style="margin-top:8px;"></div>
+        </div>
+      </section>
+
       <!-- TAB 5: CLIENT ACCOUNTS (SUPER ADMIN) -->
       <section id="tab-accounts" class="panel">
         <div class="section-head">
@@ -1054,7 +1094,7 @@
   </div>
 
 <script>
-  let state = { agents: [], workflows: [], runs: [], users: [], user: null, health: {} };
+  let state = { agents: [], workflows: [], runs: [], users: [], vault: [], user: null, health: {} };
 
   function showTab(id, btn) {
     document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
@@ -1064,7 +1104,7 @@
   }
 
   function jumpTab(id) {
-    const map = { overview: 0, agents: 1, trainer: 2, console: 3, logs: 4, accounts: 5 };
+    const map = { overview: 0, agents: 1, trainer: 2, console: 3, logs: 4, vault: 5, accounts: 6 };
     const btns = document.querySelectorAll('.nav-item');
     showTab(id, btns[map[id]]);
   }
@@ -1095,13 +1135,15 @@
       fetch('/api/agents').then(r => r.json()),
       fetch('/api/workflows').then(r => r.json()),
       fetch('/api/runs').then(r => r.json()),
+      fetch('/api/vault').then(r => r.json()),
     ];
     if (isAdmin) reqs.push(fetch('/api/users').then(r => r.json()));
 
-    const [ag, wf, rn, us] = await Promise.all(reqs);
+    const [ag, wf, rn, vl, us] = await Promise.all(reqs);
     state.agents = ag.agents || [];
     state.workflows = wf.workflows || [];
     state.runs = rn.runs || [];
+    state.vault = vl.credentials || [];
     state.users = us?.users || [];
 
     document.getElementById('healthPill').textContent =
@@ -1180,12 +1222,16 @@
     const opts = state.agents.map(a => '<option value="' + a.id + '">' + a.name + ' (' + a.sector + ')</option>').join('');
     const wSel = document.getElementById('w_agent');
     const cSel = document.getElementById('c_agent');
+    const waSel = document.getElementById('wa_agent');
     const prevW = wSel.value;
     const prevC = cSel.value;
+    const prevWa = waSel.value;
     wSel.innerHTML = opts;
     cSel.innerHTML = opts;
+    waSel.innerHTML = opts;
     if (prevW) wSel.value = prevW;
     if (prevC) cSel.value = prevC;
+    if (prevWa) waSel.value = prevWa;
 
     // Workflows Visual Pipeline
     document.getElementById('workflowsList').innerHTML = workflows.map(w =>
@@ -1255,6 +1301,75 @@
             '</div>' +
           '</div>'
         ).join('');
+
+    // Credentials Vault
+    document.getElementById('navVaultCount').textContent = state.vault.length;
+    document.getElementById('vaultList').innerHTML = state.vault.length === 0
+      ? '<div class="muted">No saved credentials yet. Add a portal login above to use {{vault.LABEL.username}} and {{vault.LABEL.password}} in your workflows.</div>'
+      : state.vault.map(c =>
+          '<div class="glass-sub" style="padding:14px 16px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">' +
+            '<div>' +
+              '<strong>' + c.label + '</strong> <span class="tag emerald">Encrypted</span>' +
+              '<div class="muted" style="margin-top:4px;">User: ' + (c.username || '—') + (c.siteUrl ? ' • ' + c.siteUrl : '') + ' • Use <code>{{vault.' + c.label + '.password}}</code></div>' +
+            '</div>' +
+            '<button class="btn btn-ghost" style="padding:6px 12px;font-size:12px;" onclick="deleteVaultCred(\'' + c.id + '\')">🗑️ Delete</button>' +
+          '</div>'
+        ).join('');
+  }
+
+  async function saveVaultCred() {
+    const st = document.getElementById('vaultStatus');
+    st.textContent = '⏳ Encrypting and saving...';
+    const res = await fetch('/api/vault', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        label: document.getElementById('v_label').value,
+        siteUrl: document.getElementById('v_url').value,
+        username: document.getElementById('v_user').value,
+        secret: document.getElementById('v_secret').value,
+      })
+    }).then(r => r.json());
+    st.textContent = res.success ? '✅ Encrypted & saved to PostgreSQL!' : ('❌ ' + res.error);
+    if (res.success) {
+      document.getElementById('v_label').value = '';
+      document.getElementById('v_url').value = '';
+      document.getElementById('v_user').value = '';
+      document.getElementById('v_secret').value = '';
+      await refresh();
+    }
+  }
+
+  async function deleteVaultCred(id) {
+    await fetch('/api/vault/' + id, { method: 'DELETE' });
+    await refresh();
+  }
+
+  async function createWhatsAppWorkflow() {
+    const st = document.getElementById('waStatus');
+    const url = document.getElementById('wa_url').value.trim() || 'https://example.com';
+    const phone = document.getElementById('wa_phone').value.trim();
+    const msg = document.getElementById('wa_msg').value.trim() || 'Automated workflow check completed.';
+    if (!phone) {
+      st.textContent = '❌ Enter a recipient phone number (e.g. +22774353586).';
+      return;
+    }
+    const res = await fetch('/api/workflows', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        agentId: document.getElementById('wa_agent').value,
+        name: 'Portal Check → WhatsApp (' + phone + ')',
+        sourceType: 'template',
+        requiresApproval: false,
+        notes: 'Opens ' + url + ', captures screenshot, and sends result to ' + phone,
+        steps: [
+          { action: 'navigate', target: url, value: '', description: 'Open target website' },
+          { action: 'screenshot', target: '', value: 'portal_verified', description: 'Capture portal state' },
+          { action: 'whatsapp', target: phone, value: msg, description: 'Send WhatsApp notification' },
+        ],
+      })
+    }).then(r => r.json());
+    st.textContent = res.success ? '✅ Workflow created! Open Visual Trainer or Overview to click ▶ Run.' : ('❌ ' + res.error);
+    if (res.success) await refresh();
   }
 
   function testAgent(id) {

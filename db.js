@@ -20,11 +20,37 @@ function verifyPassword(password, stored) {
   return crypto.timingSafeEqual(derived, keyBuf);
 }
 
+function vaultKey() {
+  const seed = process.env.VAULT_KEY || process.env.SESSION_SECRET || process.env.ADMIN_PASSWORD || 'agentstudio-default-vault-key';
+  return crypto.createHash('sha256').update(seed).digest();
+}
+
+function encryptSecret(plain) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', vaultKey(), iv);
+  const enc = Buffer.concat([cipher.update(String(plain || ''), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
+}
+
+function decryptSecret(blob) {
+  if (!blob || !blob.includes(':')) return '';
+  try {
+    const [ivHex, tagHex, encHex] = blob.split(':');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', vaultKey(), Buffer.from(ivHex, 'hex'));
+    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+    return Buffer.concat([decipher.update(Buffer.from(encHex, 'hex')), decipher.final()]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
 const SEED_DATA = {
   settings: {
     adminPasswordHash: null,
   },
   users: [],
+  vault: [],
   agents: [
     {
       id: 'agent-legal-1',
@@ -106,6 +132,7 @@ class StudioStore {
     return {
       settings: data.settings || { adminPasswordHash: null },
       users: Array.isArray(data.users) ? data.users : [],
+      vault: Array.isArray(data.vault) ? data.vault : [],
       agents: Array.isArray(data.agents) ? data.agents : [],
       workflows: Array.isArray(data.workflows) ? data.workflows : [],
       runs: Array.isArray(data.runs) ? data.runs : [],
@@ -372,6 +399,63 @@ class StudioStore {
     data.runs = data.runs.slice(0, 100);
     this._write(data);
     return run;
+  }
+
+  // ── Encrypted Credentials Vault ────────────────────────────────────────────
+  listCredentials(ownerId = null) {
+    let all = this._read().vault;
+    if (ownerId && ownerId !== 'superadmin') {
+      all = all.filter(c => c.ownerId === ownerId);
+    }
+    return all.map(({ secretEnc, ...safe }) => safe);
+  }
+
+  saveCredential({ id, ownerId = 'superadmin', label, siteUrl = '', username = '', secret = '' }) {
+    const cleanLabel = String(label || '').trim();
+    if (!cleanLabel) throw new Error('Credential label is required');
+    const data = this._read();
+    const recId = id || `cred-${Date.now().toString(36)}`;
+    const idx = data.vault.findIndex(c => c.id === recId);
+    const record = {
+      id: recId,
+      ownerId: ownerId || 'superadmin',
+      label: cleanLabel,
+      siteUrl: String(siteUrl || '').trim(),
+      username: String(username || '').trim(),
+      secretEnc: secret ? encryptSecret(secret) : (idx >= 0 ? data.vault[idx].secretEnc : ''),
+      createdAt: idx >= 0 ? data.vault[idx].createdAt : new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    if (idx >= 0) data.vault[idx] = record;
+    else data.vault.unshift(record);
+    this._write(data);
+    const { secretEnc, ...safe } = record;
+    return safe;
+  }
+
+  deleteCredential(id, ownerId = null) {
+    const data = this._read();
+    const idx = data.vault.findIndex(c => c.id === id);
+    if (idx < 0) return false;
+    if (ownerId && ownerId !== 'superadmin' && data.vault[idx].ownerId !== ownerId) return false;
+    data.vault.splice(idx, 1);
+    this._write(data);
+    return true;
+  }
+
+  resolveCredentialMap(ownerId = 'superadmin') {
+    const all = ownerId === 'superadmin'
+      ? this._read().vault
+      : this._read().vault.filter(c => c.ownerId === ownerId || c.ownerId === 'superadmin');
+    const map = {};
+    for (const c of all) {
+      map[c.label.toLowerCase()] = {
+        username: c.username,
+        password: decryptSecret(c.secretEnc),
+        siteUrl: c.siteUrl,
+      };
+    }
+    return map;
   }
 }
 

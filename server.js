@@ -320,10 +320,32 @@ app.get('/api/health', (req, res) => {
     database: db.storageMode(),
     authRequired: authLockEnabled(),
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    whatsappConfigured: Boolean(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID),
     agents: db.listAgents().length,
     workflows: db.listWorkflows().length,
     runs: db.listRuns().length,
   });
+});
+
+// ── Encrypted Credentials Vault ────────────────────────────────────────────
+app.get('/api/vault', requireAuth, (req, res) => {
+  res.json({ success: true, credentials: db.listCredentials(req.user.id) });
+});
+
+app.post('/api/vault', requireAuth, (req, res) => {
+  try {
+    const ownerId = req.user.role === 'superadmin' ? (req.body?.ownerId || 'superadmin') : req.user.id;
+    const cred = db.saveCredential({ ...req.body, ownerId });
+    res.json({ success: true, credential: cred });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/vault/:id', requireAuth, (req, res) => {
+  const ok = db.deleteCredential(req.params.id, req.user.id);
+  if (!ok) return res.status(404).json({ success: false, error: 'Credential not found' });
+  res.json({ success: true });
 });
 
 // ── Agents & Clients (Tenant-Scoped) ─────────────────────────────────────────
@@ -387,7 +409,8 @@ app.post('/api/workflows/:id/run', requireAuth, async (req, res) => {
   if (!workflow) return res.status(404).json({ success: false, error: 'Workflow not found' });
 
   const approved = Boolean(req.body?.approved);
-  const run = await executeWorkflow(workflow, { approved });
+  const vaultMap = db.resolveCredentialMap(workflow.ownerId || req.user.id);
+  const run = await executeWorkflow(workflow, { approved, vaultMap });
   run.ownerId = workflow.ownerId || req.user.id;
   db.saveRun(run);
   res.json({ success: run.status !== 'failed', run });
@@ -404,7 +427,8 @@ app.post('/api/runs/:id/approve', requireAuth, async (req, res) => {
   const workflow = db.getWorkflow(existing.workflowId, req.user.id);
   if (!workflow) return res.status(404).json({ success: false, error: 'Workflow not found' });
 
-  const run = await executeWorkflow(workflow, { runId: existing.id, approved: true });
+  const vaultMap = db.resolveCredentialMap(workflow.ownerId || req.user.id);
+  const run = await executeWorkflow(workflow, { runId: existing.id, approved: true, vaultMap });
   run.ownerId = existing.ownerId || req.user.id;
   db.saveRun(run);
   res.json({ success: run.status !== 'failed', run });
@@ -423,7 +447,8 @@ app.post('/api/chat', requireAuth, async (req, res) => {
   if (chatRes.triggeredWorkflowId) {
     const wf = db.getWorkflow(chatRes.triggeredWorkflowId, req.user.id);
     if (wf) {
-      run = await executeWorkflow(wf, { approved: !wf.requiresApproval });
+      const vaultMap = db.resolveCredentialMap(wf.ownerId || req.user.id);
+      run = await executeWorkflow(wf, { approved: !wf.requiresApproval, vaultMap });
       run.ownerId = wf.ownerId || req.user.id;
       db.saveRun(run);
     }
