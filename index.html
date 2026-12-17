@@ -761,6 +761,7 @@
         </div>
         <div class="topbar-right">
           <div class="status-pill"><span class="dot-live"></span> <span id="healthPill">Connecting...</span></div>
+          <button id="stripePayBtn" class="btn btn-cyan" style="display:none;" onclick="startStripeCheckout()">💳 Subscribe / Renew (Stripe)</button>
           <button class="btn btn-ghost" onclick="jumpTab('agents')">+ New Agent</button>
           <button class="btn" onclick="jumpTab('trainer')">🎥 Train Robot</button>
         </div>
@@ -982,6 +983,19 @@
                 <option>Sales & CRM</option>
               </select>
             </div>
+            <div><label>Billing Region</label>
+              <select id="u_region">
+                <option value="africa">Africa (Manual Activation / Mobile Money)</option>
+                <option value="europe">Europe (Stripe Auto-Subscription)</option>
+              </select>
+            </div>
+            <div><label>Plan Tier</label>
+              <select id="u_plan">
+                <option value="starter">Starter</option>
+                <option value="pro" selected>Pro</option>
+                <option value="enterprise">Enterprise</option>
+              </select>
+            </div>
             <div><label>Initial Password</label><input id="u_password" type="password" placeholder="Min 6 characters" /></div>
           </div>
           <button class="btn" style="margin-top:14px;" onclick="createClientAccount()">Create Client Account</button>
@@ -1071,6 +1085,7 @@
     const isAdmin = state.user?.role === 'superadmin';
     document.getElementById('navUsersBtn').style.display = isAdmin ? 'flex' : 'none';
     document.getElementById('agentOwnerWrap').style.display = isAdmin ? 'block' : 'none';
+    document.getElementById('stripePayBtn').style.display = (!isAdmin && state.user?.billingRegion === 'europe') ? 'inline-flex' : 'none';
     if (state.user) {
       document.getElementById('userDisplayName').textContent = state.user.company || state.user.name || 'Workspace';
       document.getElementById('userAvatar').textContent = (state.user.name || 'A')[0].toUpperCase();
@@ -1229,10 +1244,13 @@
           '<div class="glass-sub" style="padding:14px 16px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">' +
             '<div>' +
               '<strong>' + u.company + '</strong> <span class="tag">' + u.sector + '</span> ' +
+              '<span class="tag magenta">' + (u.billingMode === 'stripe' ? 'Stripe Auto' : 'Manual / Africa') + ' • ' + (u.plan || 'pro') + '</span> ' +
               '<span class="tag ' + (u.active ? 'emerald' : 'amber') + '">' + (u.active ? 'Active' : 'Suspended') + '</span>' +
-              '<div class="muted" style="margin-top:4px;">' + u.name + ' • ' + u.email + (u.expiresAt ? ' • Expires: ' + new Date(u.expiresAt).toLocaleDateString() : '') + '</div>' +
+              '<div class="muted" style="margin-top:4px;">' + u.name + ' • ' + u.email + (u.expiresAt ? ' • Expires: ' + new Date(u.expiresAt).toLocaleDateString() : ' • No expiry set') + (u.lastPaymentNote ? ' • ' + u.lastPaymentNote : '') + '</div>' +
             '</div>' +
-            '<div style="display:flex;gap:8px;">' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              '<button class="btn btn-green" style="padding:6px 12px;font-size:12px;" onclick="renewClient(\'' + u.id + '\', 30)">⚡ +30d</button>' +
+              '<button class="btn btn-cyan" style="padding:6px 12px;font-size:12px;" onclick="renewClient(\'' + u.id + '\', 90)">+90d</button>' +
               '<button class="btn btn-ghost" style="padding:6px 12px;font-size:12px;" onclick="toggleUserActive(\'' + u.id + '\', ' + (!u.active) + ')">' + (u.active ? '⏸ Suspend' : '▶ Activate') + '</button>' +
             '</div>' +
           '</div>'
@@ -1280,6 +1298,8 @@
         company: document.getElementById('u_company').value,
         email: document.getElementById('u_email').value,
         sector: document.getElementById('u_sector').value,
+        billingRegion: document.getElementById('u_region').value,
+        plan: document.getElementById('u_plan').value,
         password: document.getElementById('u_password').value,
       })
     }).then(r => r.json());
@@ -1299,6 +1319,25 @@
       body: JSON.stringify({ active })
     });
     await refresh();
+  }
+
+  async function renewClient(id, days) {
+    const note = prompt('Payment note (e.g. Orange Money, Wave, Bank Transfer):', 'Mobile Money / Manual');
+    if (note === null) return;
+    await fetch('/api/users/' + id + '/renew', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ days, note })
+    });
+    await refresh();
+  }
+
+  async function startStripeCheckout() {
+    const res = await fetch('/api/billing/checkout', { method: 'POST' }).then(r => r.json());
+    if (res.url) {
+      window.location.href = res.url;
+    } else {
+      alert(res.error || 'Stripe checkout is not configured yet.');
+    }
   }
 
   async function trainWorkflow() {

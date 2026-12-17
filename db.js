@@ -198,13 +198,14 @@ class StudioStore {
     return this._read().users.find(u => u.email.toLowerCase() === norm) || null;
   }
 
-  createUser({ name, email, company, sector, password, active = true, expiresAt = null }) {
+  createUser({ name, email, company, sector, password, billingRegion = 'africa', plan = 'pro', active = true, expiresAt = null }) {
     const data = this._read();
     const normEmail = String(email || '').trim().toLowerCase();
     if (!normEmail || !password) throw new Error('Email and password are required');
     if (data.users.some(u => u.email.toLowerCase() === normEmail)) {
       throw new Error('A client account with this email already exists');
     }
+    const region = billingRegion === 'europe' ? 'europe' : 'africa';
     const user = {
       id: `client-${Date.now().toString(36)}`,
       name: name || company || normEmail,
@@ -212,6 +213,12 @@ class StudioStore {
       company: company || name || 'Enterprise Client',
       sector: sector || 'General',
       role: 'client',
+      billingRegion: region,
+      billingMode: region === 'europe' ? 'stripe' : 'manual',
+      plan: plan || 'pro',
+      stripeCustomerId: null,
+      stripeSubscriptionId: null,
+      lastPaymentNote: '',
       active: Boolean(active),
       expiresAt: expiresAt || null,
       passwordHash: hashPassword(password),
@@ -233,6 +240,12 @@ class StudioStore {
       ...(patch.name !== undefined ? { name: patch.name } : {}),
       ...(patch.company !== undefined ? { company: patch.company } : {}),
       ...(patch.sector !== undefined ? { sector: patch.sector } : {}),
+      ...(patch.billingRegion !== undefined ? { billingRegion: patch.billingRegion } : {}),
+      ...(patch.billingMode !== undefined ? { billingMode: patch.billingMode } : {}),
+      ...(patch.plan !== undefined ? { plan: patch.plan } : {}),
+      ...(patch.stripeCustomerId !== undefined ? { stripeCustomerId: patch.stripeCustomerId } : {}),
+      ...(patch.stripeSubscriptionId !== undefined ? { stripeSubscriptionId: patch.stripeSubscriptionId } : {}),
+      ...(patch.lastPaymentNote !== undefined ? { lastPaymentNote: patch.lastPaymentNote } : {}),
       ...(patch.active !== undefined ? { active: Boolean(patch.active) } : {}),
       ...(patch.expiresAt !== undefined ? { expiresAt: patch.expiresAt } : {}),
       ...(patch.password ? { passwordHash: hashPassword(patch.password) } : {}),
@@ -242,6 +255,20 @@ class StudioStore {
     this._write(data);
     const { passwordHash, ...safe } = updated;
     return safe;
+  }
+
+  extendUserSubscription(id, days = 30, note = '') {
+    const user = this.getUserById(id);
+    if (!user) return null;
+    const baseMs = user.expiresAt && new Date(user.expiresAt).getTime() > Date.now()
+      ? new Date(user.expiresAt).getTime()
+      : Date.now();
+    const nextExpiry = new Date(baseMs + Number(days) * 24 * 60 * 60 * 1000).toISOString();
+    return this.updateUser(id, {
+      active: true,
+      expiresAt: nextExpiry,
+      ...(note ? { lastPaymentNote: note } : {}),
+    });
   }
 
   verifyUserPassword(user, password) {

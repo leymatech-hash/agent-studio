@@ -14,6 +14,52 @@ const { chatWithAgent } = loadMod('./src/chat/agentChat', './agentChat');
 
 const app = express();
 app.use(cors());
+
+// Stripe Webhook requires raw body for signature verification
+function verifyStripeSig(rawBody, sigHeader, secret) {
+  if (!sigHeader || !secret) return false;
+  const parts = Object.fromEntries(sigHeader.split(',').map(kv => kv.split('=')));
+  if (!parts.t || !parts.v1) return false;
+  const expected = crypto.createHmac('sha256', secret).update(`${parts.t}.${rawBody}`).digest('hex');
+  try {
+    return crypto.timingSafeEqual(Buffer.from(parts.v1, 'hex'), Buffer.from(expected, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
+app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), (req, res) => {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  const raw = req.body instanceof Buffer ? req.body.toString('utf8') : '';
+  if (secret && !verifyStripeSig(raw, req.headers['stripe-signature'], secret)) {
+    return res.status(400).send('Invalid Stripe signature');
+  }
+  try {
+    const event = JSON.parse(raw || '{}');
+    const obj = event.data?.object || {};
+    if (event.type === 'checkout.session.completed' || event.type === 'invoice.payment_succeeded') {
+      const userId = obj.client_reference_id || obj.metadata?.userId;
+      const targetUser = userId
+        ? db.getUserById(userId)
+        : (obj.customer_email ? db.getUserByEmail(obj.customer_email) : null);
+      if (targetUser) {
+        db.updateUser(targetUser.id, {
+          billingMode: 'stripe',
+          stripeCustomerId: obj.customer || targetUser.stripeCustomerId,
+          stripeSubscriptionId: obj.subscription || targetUser.stripeSubscriptionId,
+        });
+        db.extendUserSubscription(targetUser.id, 30, `Stripe (${event.type})`);
+      }
+    } else if (event.type === 'customer.subscription.deleted' && obj.customer) {
+      const match = db.listUsers().find(u => u.stripeCustomerId === obj.customer);
+      if (match) db.updateUser(match.id, { active: false, lastPaymentNote: 'Stripe subscription cancelled' });
+    }
+    res.json({ received: true });
+  } catch (err) {
+    res.status(400).send(err.message);
+  }
+});
+
 app.use(express.json({ limit: '10mb' }));
 
 const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads/media');
@@ -80,7 +126,18 @@ function resolveSessionUser(req) {
   const user = db.getUserById(session.userId);
   if (!user || !user.active) return null;
   if (user.expiresAt && new Date(user.expiresAt).getTime() < Date.now()) return null;
-  return { id: user.id, role: 'client', name: user.name, company: user.company, email: user.email, sector: user.sector };
+  return {
+    id: user.id,
+    role: 'client',
+    name: user.name,
+    company: user.company,
+    email: user.email,
+    sector: user.sector,
+    billingRegion: user.billingRegion || 'africa',
+    billingMode: user.billingMode || 'manual',
+    plan: user.plan || 'pro',
+    expiresAt: user.expiresAt || null,
+  };
 }
 
 function requireAuth(req, res, next) {
@@ -199,6 +256,61 @@ app.patch('/api/users/:id', requireSuperAdmin, (req, res) => {
   const updated = db.updateUser(req.params.id, req.body || {});
   if (!updated) return res.status(404).json({ success: false, error: 'Client account not found' });
   res.json({ success: true, user: updated });
+});
+
+app.post('/api/users/:id/renew', requireSuperAdmin, (req, res) => {
+  const days = Number(req.body?.days || 30);
+  const note = String(req.body?.note || 'Manual activation');
+  const updated = db.extendUserSubscription(req.params.id, days, note);
+  if (!updated) return res.status(404).json({ success: false, error: 'Client account not found' });
+  res.json({ success: true, user: updated });
+});
+
+// ── Hybrid Billing (Stripe Auto for Europe + Manual Status) ──────────────────
+app.get('/api/billing/status', requireAuth, (req, res) => {
+  res.json({
+    success: true,
+    stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_ID),
+    user: req.user,
+  });
+});
+
+app.post('/api/billing/checkout', requireAuth, async (req, res) => {
+  const secretKey = process.env.STRIPE_SECRET_KEY;
+  const priceId = process.env.STRIPE_PRICE_ID;
+  if (!secretKey || !priceId) {
+    return res.status(400).json({
+      success: false,
+      error: 'Stripe is not configured yet. Add STRIPE_SECRET_KEY and STRIPE_PRICE_ID in Render Environment.',
+    });
+  }
+  try {
+    const origin = `${req.protocol}://${req.get('host')}`;
+    const body = new URLSearchParams({
+      mode: 'subscription',
+      'line_items[0][price]': priceId,
+      'line_items[0][quantity]': '1',
+      success_url: `${origin}/?billing=success`,
+      cancel_url: `${origin}/?billing=cancel`,
+      client_reference_id: req.user.id,
+      ...(req.user.email && req.user.email.includes('@') ? { customer_email: req.user.email } : {}),
+    });
+    const r = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: body.toString(),
+    });
+    const data = await r.json();
+    if (!r.ok || !data.url) {
+      return res.status(400).json({ success: false, error: data.error?.message || 'Stripe checkout failed' });
+    }
+    res.json({ success: true, url: data.url });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 app.get('/api/health', (req, res) => {
