@@ -733,16 +733,20 @@
         <button class="nav-item" onclick="showTab('trainer', this)">🎥 Visual Trainer <span class="nav-badge" id="navWfCount">0</span></button>
         <button class="nav-item" onclick="showTab('console', this)">💬 Agent Test Console</button>
         <button class="nav-item" onclick="showTab('logs', this)">🛡️ Audit & Run Logs <span class="nav-badge" id="navRunCount">0</span></button>
+        <button id="navUsersBtn" class="nav-item" style="display:none;" onclick="showTab('accounts', this)">👥 Client Accounts <span class="nav-badge" id="navUsersCount">0</span></button>
       </div>
 
       <div class="sidebar-footer">
         <div class="glass-sub user-card">
-          <div class="avatar">L</div>
+          <div class="avatar" id="userAvatar">L</div>
           <div style="min-width:0;flex:1;">
-            <div style="font-size:13px;font-weight:700;">Founder Studio</div>
+            <div style="font-size:13px;font-weight:700;" id="userDisplayName">Founder Studio</div>
             <div class="muted" id="visionModeLabel">Vision: Checking...</div>
           </div>
-          <button id="logoutBtn" class="btn btn-ghost" style="display:none;padding:6px 10px;font-size:11px;" onclick="doLogout()">Sign out</button>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button id="changePwBtn" class="btn btn-ghost" style="flex:1;padding:7px 10px;font-size:11px;" onclick="openPwModal()">🔑 Password</button>
+          <button id="logoutBtn" class="btn btn-ghost" style="display:none;flex:1;padding:7px 10px;font-size:11px;" onclick="doLogout()">Sign out</button>
         </div>
       </div>
     </aside>
@@ -871,6 +875,9 @@
                 <option value="false">Autonomous (Sales / Low-risk)</option>
               </select>
             </div>
+            <div id="agentOwnerWrap" style="display:none;"><label>Assign to Client Account</label>
+              <select id="a_owner"><option value="superadmin">Studio Admin (Internal)</option></select>
+            </div>
           </div>
           <label>Agent System Instructions</label>
           <textarea id="a_prompt" placeholder="Describe the agent's role, compliance rules, and daily workflows..."></textarea>
@@ -950,6 +957,42 @@
           <div id="runsList"></div>
         </div>
       </section>
+
+      <!-- TAB 5: CLIENT ACCOUNTS (SUPER ADMIN) -->
+      <section id="tab-accounts" class="panel">
+        <div class="section-head">
+          <h1>Client Accounts & Access Control</h1>
+          <span class="tag magenta">Multi-Tenant Workspaces</span>
+        </div>
+
+        <div class="glass card">
+          <h3>➕ Create Client Login Account</h3>
+          <p class="muted">Each client company gets an isolated workspace showing only their own AI agents, workflows, and execution logs.</p>
+          <div class="grid">
+            <div><label>Contact Name</label><input id="u_name" placeholder="e.g. Me. Jean Dupont" /></div>
+            <div><label>Company / Firm</label><input id="u_company" placeholder="e.g. Cabinet Dupont" /></div>
+            <div><label>Login Email</label><input id="u_email" type="email" placeholder="client@company.com" /></div>
+            <div><label>Sector</label>
+              <select id="u_sector">
+                <option>Legal / Law Firm</option>
+                <option>Notary / Real Estate</option>
+                <option>Banking & Compliance</option>
+                <option>HR & Recruitment</option>
+                <option>Accounting & Finance</option>
+                <option>Sales & CRM</option>
+              </select>
+            </div>
+            <div><label>Initial Password</label><input id="u_password" type="password" placeholder="Min 6 characters" /></div>
+          </div>
+          <button class="btn" style="margin-top:14px;" onclick="createClientAccount()">Create Client Account</button>
+          <div id="userStatus" class="muted" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="glass card">
+          <h3>Active & Suspended Client Accounts</h3>
+          <div id="usersList"></div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -968,17 +1011,36 @@
           <div class="brand-sub">Protected Workspace</div>
         </div>
       </div>
-      <h3 style="margin-bottom:6px;">Admin Sign In</h3>
-      <p class="muted" style="margin-top:0;">Enter your studio password to manage client AI agents and workflows.</p>
-      <label>Admin Password</label>
+      <h3 style="margin-bottom:6px;">Workspace Sign In</h3>
+      <p class="muted" style="margin-top:0;">Client users: enter your email + password. Super Admin: leave email blank.</p>
+      <label>Email (Optional for Super Admin)</label>
+      <input id="loginEmail" type="email" placeholder="client@company.com (or leave blank for Admin)" />
+      <label>Password</label>
       <input id="loginPassword" type="password" placeholder="••••••••••••" onkeydown="if(event.key==='Enter')doLogin()" />
       <button class="btn" style="width:100%;margin-top:16px;" onclick="doLogin()">Unlock Studio</button>
       <div id="loginError" class="muted" style="color:#fda4af;margin-top:10px;"></div>
     </div>
   </div>
 
+  <!-- CHANGE PASSWORD MODAL -->
+  <div class="login-overlay" id="pwModal">
+    <div class="glass login-card">
+      <h3 style="margin-bottom:6px;">🔑 Change Password</h3>
+      <p class="muted" style="margin-top:0;">Updates your login password immediately in PostgreSQL.</p>
+      <label>Current Password</label>
+      <input id="pwCurrent" type="password" placeholder="Current password" />
+      <label>New Password (min 6 chars)</label>
+      <input id="pwNew" type="password" placeholder="New password" onkeydown="if(event.key==='Enter')saveNewPassword()" />
+      <div style="display:flex;gap:10px;margin-top:16px;">
+        <button class="btn btn-ghost" style="flex:1;" onclick="closePwModal()">Cancel</button>
+        <button class="btn" style="flex:1;" onclick="saveNewPassword()">Save Password</button>
+      </div>
+      <div id="pwStatus" class="muted" style="margin-top:10px;"></div>
+    </div>
+  </div>
+
 <script>
-  let state = { agents: [], workflows: [], runs: [], health: {} };
+  let state = { agents: [], workflows: [], runs: [], users: [], user: null, health: {} };
 
   function showTab(id, btn) {
     document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
@@ -988,7 +1050,7 @@
   }
 
   function jumpTab(id) {
-    const map = { overview: 0, agents: 1, trainer: 2, console: 3, logs: 4 };
+    const map = { overview: 0, agents: 1, trainer: 2, console: 3, logs: 4, accounts: 5 };
     const btns = document.querySelectorAll('.nav-item');
     showTab(id, btns[map[id]]);
   }
@@ -1006,14 +1068,29 @@
     document.getElementById('visionModeLabel').textContent =
       'Vision: ' + (h.geminiConfigured ? 'Gemini 3.8 Active' : 'Preview Mode');
 
-    const [ag, wf, rn] = await Promise.all([
+    const isAdmin = state.user?.role === 'superadmin';
+    document.getElementById('navUsersBtn').style.display = isAdmin ? 'flex' : 'none';
+    document.getElementById('agentOwnerWrap').style.display = isAdmin ? 'block' : 'none';
+    if (state.user) {
+      document.getElementById('userDisplayName').textContent = state.user.company || state.user.name || 'Workspace';
+      document.getElementById('userAvatar').textContent = (state.user.name || 'A')[0].toUpperCase();
+    }
+
+    const reqs = [
       fetch('/api/agents').then(r => r.json()),
       fetch('/api/workflows').then(r => r.json()),
       fetch('/api/runs').then(r => r.json()),
-    ]);
+    ];
+    if (isAdmin) reqs.push(fetch('/api/users').then(r => r.json()));
+
+    const [ag, wf, rn, us] = await Promise.all(reqs);
     state.agents = ag.agents || [];
     state.workflows = wf.workflows || [];
     state.runs = rn.runs || [];
+    state.users = us?.users || [];
+
+    document.getElementById('healthPill').textContent =
+      'Online • ' + state.agents.length + ' Agents • ' + state.workflows.length + ' Workflows';
 
     renderAll();
   }
@@ -1137,6 +1214,29 @@
             (r.screenshots?.length ? '<div class="shot-grid">' + r.screenshots.map(s => '<img src="' + s + '" onclick="openLightbox(\'' + s + '\')" />').join('') + '</div>' : '') +
           '</div>'
         ).join('');
+
+    // Client Accounts (Super Admin)
+    document.getElementById('navUsersCount').textContent = state.users.length;
+    const ownerSel = document.getElementById('a_owner');
+    const prevOwner = ownerSel.value;
+    ownerSel.innerHTML = '<option value="superadmin">Studio Admin (Internal)</option>' +
+      state.users.map(u => '<option value="' + u.id + '">' + u.company + ' (' + u.email + ')</option>').join('');
+    if (prevOwner) ownerSel.value = prevOwner;
+
+    document.getElementById('usersList').innerHTML = state.users.length === 0
+      ? '<div class="muted">No client login accounts yet. Create one above so your HR, Notary, Legal, or Accounting clients can log in to their own private workspace.</div>'
+      : state.users.map(u =>
+          '<div class="glass-sub" style="padding:14px 16px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">' +
+            '<div>' +
+              '<strong>' + u.company + '</strong> <span class="tag">' + u.sector + '</span> ' +
+              '<span class="tag ' + (u.active ? 'emerald' : 'amber') + '">' + (u.active ? 'Active' : 'Suspended') + '</span>' +
+              '<div class="muted" style="margin-top:4px;">' + u.name + ' • ' + u.email + (u.expiresAt ? ' • Expires: ' + new Date(u.expiresAt).toLocaleDateString() : '') + '</div>' +
+            '</div>' +
+            '<div style="display:flex;gap:8px;">' +
+              '<button class="btn btn-ghost" style="padding:6px 12px;font-size:12px;" onclick="toggleUserActive(\'' + u.id + '\', ' + (!u.active) + ')">' + (u.active ? '⏸ Suspend' : '▶ Activate') + '</button>' +
+            '</div>' +
+          '</div>'
+        ).join('');
   }
 
   function testAgent(id) {
@@ -1158,6 +1258,7 @@
     const res = await fetch('/api/agents', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        ownerId: document.getElementById('a_owner').value || 'superadmin',
         name: document.getElementById('a_name').value,
         clientName: document.getElementById('a_client').value,
         sector: document.getElementById('a_sector').value,
@@ -1166,6 +1267,37 @@
       })
     }).then(r => r.json());
     document.getElementById('agentStatus').textContent = res.success ? '✅ Client agent deployed!' : '❌ Error';
+    await refresh();
+  }
+
+  async function createClientAccount() {
+    const st = document.getElementById('userStatus');
+    st.textContent = '⏳ Creating client account...';
+    const res = await fetch('/api/users', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: document.getElementById('u_name').value,
+        company: document.getElementById('u_company').value,
+        email: document.getElementById('u_email').value,
+        sector: document.getElementById('u_sector').value,
+        password: document.getElementById('u_password').value,
+      })
+    }).then(r => r.json());
+    st.textContent = res.success ? '✅ Client account created!' : ('❌ ' + res.error);
+    if (res.success) {
+      document.getElementById('u_name').value = '';
+      document.getElementById('u_company').value = '';
+      document.getElementById('u_email').value = '';
+      document.getElementById('u_password').value = '';
+      await refresh();
+    }
+  }
+
+  async function toggleUserActive(id, active) {
+    await fetch('/api/users/' + id, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active })
+    });
     await refresh();
   }
 
@@ -1251,6 +1383,7 @@
 
   async function bootAuth() {
     const me = await fetch('/api/auth/me').then(r => r.json());
+    state.user = me.user || null;
     if (me.authRequired) {
       document.getElementById('logoutBtn').style.display = 'inline-flex';
     }
@@ -1263,25 +1396,53 @@
   }
 
   async function doLogin() {
+    const email = document.getElementById('loginEmail').value.trim();
     const pw = document.getElementById('loginPassword').value;
     const errEl = document.getElementById('loginError');
     errEl.textContent = '';
     const res = await fetch('/api/auth/login', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: pw })
+      body: JSON.stringify({ email, password: pw })
     }).then(r => r.json());
     if (!res.success) {
-      errEl.textContent = 'Invalid password. Please try again.';
+      errEl.textContent = res.error || 'Invalid credentials. Please try again.';
       return;
     }
+    state.user = res.user || null;
     document.getElementById('loginPassword').value = '';
     document.getElementById('loginOverlay').classList.remove('open');
+    document.getElementById('logoutBtn').style.display = 'inline-flex';
     await refresh();
   }
 
   async function doLogout() {
     await fetch('/api/auth/logout', { method: 'POST' });
+    state.user = null;
     document.getElementById('loginOverlay').classList.add('open');
+  }
+
+  function openPwModal() {
+    document.getElementById('pwStatus').textContent = '';
+    document.getElementById('pwCurrent').value = '';
+    document.getElementById('pwNew').value = '';
+    document.getElementById('pwModal').classList.add('open');
+  }
+
+  function closePwModal() {
+    document.getElementById('pwModal').classList.remove('open');
+  }
+
+  async function saveNewPassword() {
+    const st = document.getElementById('pwStatus');
+    const res = await fetch('/api/auth/change-password', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        currentPassword: document.getElementById('pwCurrent').value,
+        newPassword: document.getElementById('pwNew').value,
+      })
+    }).then(r => r.json());
+    st.textContent = res.success ? ('✅ ' + res.message) : ('❌ ' + res.error);
+    if (res.success) setTimeout(closePwModal, 900);
   }
 
   bootAuth();

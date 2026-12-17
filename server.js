@@ -16,7 +16,7 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
-const UPLOADS_DIR = path.resolve(__dirname, 'uploads/media');
+const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads/media');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 const upload = multer({ dest: UPLOADS_DIR, limits: { fileSize: 25 * 1024 * 1024 } });
 
@@ -31,7 +31,7 @@ app.get('/', (req, res) => {
 });
 app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
 
-// ── Session Authentication (Active when ADMIN_PASSWORD is set) ───────────────
+// ── Session Authentication (Super Admin + Multi-Tenant Client Accounts) ───────
 const SESSION_COOKIE = 'agentstudio_session';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update(process.env.ADMIN_PASSWORD || 'local-dev').digest('hex');
 
@@ -64,39 +64,93 @@ function getCookie(req, name) {
   return null;
 }
 
-function isAuthenticated(req) {
-  if (!process.env.ADMIN_PASSWORD) return true;
-  return Boolean(verifySession(getCookie(req, SESSION_COOKIE)));
+function authLockEnabled() {
+  return Boolean(process.env.ADMIN_PASSWORD || db.getAdminPasswordHash() || db.listUsers().length > 0);
+}
+
+function resolveSessionUser(req) {
+  if (!authLockEnabled()) {
+    return { id: 'superadmin', role: 'superadmin', name: 'Founder Studio', company: 'AgentStudio Admin', email: 'admin@studio.local' };
+  }
+  const session = verifySession(getCookie(req, SESSION_COOKIE));
+  if (!session) return null;
+  if (session.role === 'superadmin') {
+    return { id: 'superadmin', role: 'superadmin', name: 'Founder Studio', company: 'AgentStudio Admin', email: 'admin' };
+  }
+  const user = db.getUserById(session.userId);
+  if (!user || !user.active) return null;
+  if (user.expiresAt && new Date(user.expiresAt).getTime() < Date.now()) return null;
+  return { id: user.id, role: 'client', name: user.name, company: user.company, email: user.email, sector: user.sector };
 }
 
 function requireAuth(req, res, next) {
-  if (isAuthenticated(req)) return next();
-  return res.status(401).json({ success: false, error: 'Authentication required' });
+  const user = resolveSessionUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
+  req.user = user;
+  next();
 }
 
-app.get('/api/auth/me', (req, res) => {
-  res.json({
-    authRequired: Boolean(process.env.ADMIN_PASSWORD),
-    authenticated: isAuthenticated(req),
-  });
-});
+function requireSuperAdmin(req, res, next) {
+  const user = resolveSessionUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
+  if (user.role !== 'superadmin') return res.status(403).json({ success: false, error: 'Super Admin access required' });
+  req.user = user;
+  next();
+}
 
-app.post('/api/auth/login', (req, res) => {
-  const expected = process.env.ADMIN_PASSWORD;
-  if (!expected) {
-    return res.json({ success: true, authenticated: true });
-  }
-  const password = String(req.body?.password || '');
-  if (password !== expected) {
-    return res.status(401).json({ success: false, error: 'Invalid password' });
-  }
-  const token = signSession({ role: 'admin', exp: Date.now() + 7 * 24 * 60 * 60 * 1000 });
+function setSessionCookie(res, payload) {
+  const token = signSession({ ...payload, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 });
   const isProd = process.env.NODE_ENV === 'production';
   res.setHeader(
     'Set-Cookie',
     `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 60 * 60}${isProd ? '; Secure' : ''}`
   );
-  res.json({ success: true, authenticated: true });
+}
+
+app.get('/api/auth/me', (req, res) => {
+  const user = resolveSessionUser(req);
+  res.json({
+    authRequired: authLockEnabled(),
+    authenticated: Boolean(user),
+    user,
+  });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+
+  // Client login when email is provided (unless explicitly "admin")
+  if (email && email !== 'admin') {
+    const user = db.getUserByEmail(email);
+    if (!user || !db.verifyUserPassword(user, password)) {
+      return res.status(401).json({ success: false, error: 'Invalid email or password' });
+    }
+    if (!user.active) {
+      return res.status(403).json({ success: false, error: 'Account is suspended. Contact administrator.' });
+    }
+    if (user.expiresAt && new Date(user.expiresAt).getTime() < Date.now()) {
+      return res.status(403).json({ success: false, error: 'Subscription expired. Contact administrator.' });
+    }
+    setSessionCookie(res, { role: 'client', userId: user.id });
+    return res.json({
+      success: true,
+      authenticated: true,
+      user: { id: user.id, role: 'client', name: user.name, company: user.company, email: user.email },
+    });
+  }
+
+  // Super Admin login
+  if (!authLockEnabled() || db.verifyAdminPassword(password)) {
+    setSessionCookie(res, { role: 'superadmin', userId: 'superadmin' });
+    return res.json({
+      success: true,
+      authenticated: true,
+      user: { id: 'superadmin', role: 'superadmin', name: 'Founder Studio', company: 'AgentStudio Admin' },
+    });
+  }
+
+  return res.status(401).json({ success: false, error: 'Invalid password' });
 });
 
 app.post('/api/auth/logout', (req, res) => {
@@ -104,12 +158,55 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ success: true });
 });
 
+app.post('/api/auth/change-password', requireAuth, (req, res) => {
+  const currentPassword = String(req.body?.currentPassword || '');
+  const newPassword = String(req.body?.newPassword || '');
+  if (newPassword.length < 6) {
+    return res.status(400).json({ success: false, error: 'New password must be at least 6 characters' });
+  }
+
+  if (req.user.role === 'superadmin') {
+    if (!db.verifyAdminPassword(currentPassword)) {
+      return res.status(401).json({ success: false, error: 'Current password is incorrect' });
+    }
+    db.setAdminPassword(newPassword);
+    return res.json({ success: true, message: 'Admin password updated in PostgreSQL!' });
+  }
+
+  const user = db.getUserById(req.user.id);
+  if (!user || !db.verifyUserPassword(user, currentPassword)) {
+    return res.status(401).json({ success: false, error: 'Current password is incorrect' });
+  }
+  db.updateUser(user.id, { password: newPassword });
+  return res.json({ success: true, message: 'Password updated!' });
+});
+
+// ── Super-Admin Client Account Management ────────────────────────────────────
+app.get('/api/users', requireSuperAdmin, (req, res) => {
+  res.json({ success: true, users: db.listUsers() });
+});
+
+app.post('/api/users', requireSuperAdmin, (req, res) => {
+  try {
+    const user = db.createUser(req.body || {});
+    res.json({ success: true, user });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.patch('/api/users/:id', requireSuperAdmin, (req, res) => {
+  const updated = db.updateUser(req.params.id, req.body || {});
+  if (!updated) return res.status(404).json({ success: false, error: 'Client account not found' });
+  res.json({ success: true, user: updated });
+});
+
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'online',
     service: 'B2B AI Agent Studio SaaS',
     database: db.storageMode(),
-    authRequired: Boolean(process.env.ADMIN_PASSWORD),
+    authRequired: authLockEnabled(),
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     agents: db.listAgents().length,
     workflows: db.listWorkflows().length,
@@ -117,23 +214,25 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// ── Agents & Clients ─────────────────────────────────────────────────────────
+// ── Agents & Clients (Tenant-Scoped) ─────────────────────────────────────────
 app.get('/api/agents', requireAuth, (req, res) => {
-  res.json({ success: true, agents: db.listAgents() });
+  res.json({ success: true, agents: db.listAgents(req.user.id) });
 });
 
 app.post('/api/agents', requireAuth, (req, res) => {
-  const agent = db.upsertAgent(req.body);
+  const ownerId = req.user.role === 'superadmin' ? (req.body?.ownerId || 'superadmin') : req.user.id;
+  const agent = db.upsertAgent({ ...req.body, ownerId });
   res.json({ success: true, agent });
 });
 
 // ── Visual Workflow Trainer (Images & Videos -> Compiled Steps) ──────────────
 app.get('/api/workflows', requireAuth, (req, res) => {
-  res.json({ success: true, workflows: db.listWorkflows(req.query.agentId || null) });
+  res.json({ success: true, workflows: db.listWorkflows(req.query.agentId || null, req.user.id) });
 });
 
 app.post('/api/workflows', requireAuth, (req, res) => {
-  const workflow = db.saveWorkflow(req.body);
+  const ownerId = req.user.role === 'superadmin' ? (req.body?.ownerId || 'superadmin') : req.user.id;
+  const workflow = db.saveWorkflow({ ...req.body, ownerId });
   res.json({ success: true, workflow });
 });
 
@@ -141,6 +240,10 @@ app.post('/api/workflows/train', requireAuth, upload.array('media', 10), async (
   try {
     const files = req.files || [];
     const { agentId, workflowName, targetUrl, instructions, requiresApproval } = req.body;
+    const agent = agentId ? db.getAgent(agentId, req.user.id) : null;
+    if (agentId && !agent) {
+      return res.status(403).json({ success: false, error: 'Agent not found in your workspace' });
+    }
 
     const extracted = await extractWorkflowFromMedia({
       files,
@@ -150,6 +253,7 @@ app.post('/api/workflows/train', requireAuth, upload.array('media', 10), async (
     });
 
     const workflow = db.saveWorkflow({
+      ownerId: agent?.ownerId || req.user.id,
       agentId: agentId || '',
       name: extracted.name,
       sourceType: files.some(f => (f.mimetype || '').startsWith('video/')) ? 'video' : 'image',
@@ -167,27 +271,29 @@ app.post('/api/workflows/train', requireAuth, upload.array('media', 10), async (
 
 // ── Workflow Execution & Human-in-the-Loop Approval ──────────────────────────
 app.post('/api/workflows/:id/run', requireAuth, async (req, res) => {
-  const workflow = db.getWorkflow(req.params.id);
+  const workflow = db.getWorkflow(req.params.id, req.user.id);
   if (!workflow) return res.status(404).json({ success: false, error: 'Workflow not found' });
 
   const approved = Boolean(req.body?.approved);
   const run = await executeWorkflow(workflow, { approved });
+  run.ownerId = workflow.ownerId || req.user.id;
   db.saveRun(run);
   res.json({ success: run.status !== 'failed', run });
 });
 
 app.get('/api/runs', requireAuth, (req, res) => {
-  res.json({ success: true, runs: db.listRuns(40) });
+  res.json({ success: true, runs: db.listRuns(40, req.user.id) });
 });
 
 app.post('/api/runs/:id/approve', requireAuth, async (req, res) => {
-  const existing = db.getRun(req.params.id);
+  const existing = db.getRun(req.params.id, req.user.id);
   if (!existing) return res.status(404).json({ success: false, error: 'Run not found' });
 
-  const workflow = db.getWorkflow(existing.workflowId);
+  const workflow = db.getWorkflow(existing.workflowId, req.user.id);
   if (!workflow) return res.status(404).json({ success: false, error: 'Workflow not found' });
 
   const run = await executeWorkflow(workflow, { runId: existing.id, approved: true });
+  run.ownerId = existing.ownerId || req.user.id;
   db.saveRun(run);
   res.json({ success: run.status !== 'failed', run });
 });
@@ -195,17 +301,18 @@ app.post('/api/runs/:id/approve', requireAuth, async (req, res) => {
 // ── Agent Test Console ───────────────────────────────────────────────────────
 app.post('/api/chat', requireAuth, async (req, res) => {
   const { agentId, message } = req.body || {};
-  const agent = db.getAgent(agentId);
+  const agent = db.getAgent(agentId, req.user.id);
   if (!agent) return res.status(404).json({ success: false, error: 'Agent not found' });
 
-  const workflows = db.listWorkflows(agent.id);
+  const workflows = db.listWorkflows(agent.id, req.user.id);
   const chatRes = await chatWithAgent({ agent, workflows, message: message || '' });
 
   let run = null;
   if (chatRes.triggeredWorkflowId) {
-    const wf = db.getWorkflow(chatRes.triggeredWorkflowId);
+    const wf = db.getWorkflow(chatRes.triggeredWorkflowId, req.user.id);
     if (wf) {
       run = await executeWorkflow(wf, { approved: !wf.requiresApproval });
+      run.ownerId = wf.ownerId || req.user.id;
       db.saveRun(run);
     }
   }

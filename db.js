@@ -1,13 +1,34 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { Pool } = require('pg');
 
 const DB_PATH = path.resolve(process.cwd(), 'data/studio.json');
 
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+function verifyPassword(password, stored) {
+  if (!stored || !stored.includes(':')) return false;
+  const [salt, key] = stored.split(':');
+  const derived = crypto.scryptSync(String(password), salt, 64);
+  const keyBuf = Buffer.from(key, 'hex');
+  if (derived.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derived, keyBuf);
+}
+
 const SEED_DATA = {
+  settings: {
+    adminPasswordHash: null,
+  },
+  users: [],
   agents: [
     {
       id: 'agent-legal-1',
+      ownerId: 'superadmin',
       name: 'LexCounsel AI',
       clientName: 'Cabinet Moreau & Partners',
       sector: 'Legal / Law Firm',
@@ -18,6 +39,7 @@ const SEED_DATA = {
     },
     {
       id: 'agent-notary-1',
+      ownerId: 'superadmin',
       name: 'NotarisFlow AI',
       clientName: 'Étude Notariale Centrale',
       sector: 'Notary / Real Estate',
@@ -28,6 +50,7 @@ const SEED_DATA = {
     },
     {
       id: 'agent-bank-1',
+      ownerId: 'superadmin',
       name: 'FinGuard KYC Agent',
       clientName: 'Atlantic Commercial Bank',
       sector: 'Banking & Compliance',
@@ -38,6 +61,7 @@ const SEED_DATA = {
     },
     {
       id: 'agent-sales-1',
+      ownerId: 'superadmin',
       name: 'DealPulse Sales AI',
       clientName: 'NexaCorp B2B',
       sector: 'Sales & CRM',
@@ -50,6 +74,7 @@ const SEED_DATA = {
   workflows: [
     {
       id: 'wf-demo-intake',
+      ownerId: 'superadmin',
       agentId: 'agent-legal-1',
       name: 'Web Portal Intake Demo (Live Playwright)',
       sourceType: 'template',
@@ -74,7 +99,17 @@ class StudioStore {
     if (!fs.existsSync(DB_PATH)) {
       fs.writeFileSync(DB_PATH, JSON.stringify(SEED_DATA, null, 2));
     }
-    this._cache = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+    this._cache = this._normalize(JSON.parse(fs.readFileSync(DB_PATH, 'utf8')));
+  }
+
+  _normalize(data) {
+    return {
+      settings: data.settings || { adminPasswordHash: null },
+      users: Array.isArray(data.users) ? data.users : [],
+      agents: Array.isArray(data.agents) ? data.agents : [],
+      workflows: Array.isArray(data.workflows) ? data.workflows : [],
+      runs: Array.isArray(data.runs) ? data.runs : [],
+    };
   }
 
   async init() {
@@ -97,7 +132,7 @@ class StudioStore {
 
     const res = await this.pool.query('SELECT payload FROM studio_state WHERE key = $1', ['main']);
     if (res.rows.length > 0 && res.rows[0].payload) {
-      this._cache = res.rows[0].payload;
+      this._cache = this._normalize(res.rows[0].payload);
     } else {
       await this.pool.query(
         'INSERT INTO studio_state (key, payload) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()',
@@ -112,30 +147,119 @@ class StudioStore {
 
   _read() {
     if (this._cache) return this._cache;
-    return JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+    return this._normalize(JSON.parse(fs.readFileSync(DB_PATH, 'utf8')));
   }
 
   _write(data) {
-    this._cache = data;
+    const normalized = this._normalize(data);
+    this._cache = normalized;
     try {
-      fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2));
+      fs.writeFileSync(DB_PATH, JSON.stringify(normalized, null, 2));
     } catch {
       // Ignore ephemeral disk write errors when running in Postgres mode
     }
     if (this.pool) {
       this.pool.query(
         'INSERT INTO studio_state (key, payload, updated_at) VALUES ($1, $2, NOW()) ON CONFLICT (key) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()',
-        ['main', JSON.stringify(data)]
+        ['main', JSON.stringify(normalized)]
       ).catch(err => console.error('PostgreSQL sync error:', err.message));
     }
   }
 
-  listAgents() {
-    return this._read().agents;
+  // ── Settings & Admin Password ──────────────────────────────────────────────
+  getAdminPasswordHash() {
+    return this._read().settings?.adminPasswordHash || null;
   }
 
-  getAgent(id) {
-    return this._read().agents.find(a => a.id === id) || null;
+  setAdminPassword(newPassword) {
+    const data = this._read();
+    data.settings = { ...(data.settings || {}), adminPasswordHash: hashPassword(newPassword) };
+    this._write(data);
+  }
+
+  verifyAdminPassword(password) {
+    const storedHash = this.getAdminPasswordHash();
+    if (storedHash) return verifyPassword(password, storedHash);
+    if (!process.env.ADMIN_PASSWORD) return true;
+    return password === process.env.ADMIN_PASSWORD;
+  }
+
+  // ── Client Users ───────────────────────────────────────────────────────────
+  listUsers() {
+    return this._read().users.map(({ passwordHash, ...safe }) => safe);
+  }
+
+  getUserById(id) {
+    return this._read().users.find(u => u.id === id) || null;
+  }
+
+  getUserByEmail(email) {
+    const norm = String(email || '').trim().toLowerCase();
+    return this._read().users.find(u => u.email.toLowerCase() === norm) || null;
+  }
+
+  createUser({ name, email, company, sector, password, active = true, expiresAt = null }) {
+    const data = this._read();
+    const normEmail = String(email || '').trim().toLowerCase();
+    if (!normEmail || !password) throw new Error('Email and password are required');
+    if (data.users.some(u => u.email.toLowerCase() === normEmail)) {
+      throw new Error('A client account with this email already exists');
+    }
+    const user = {
+      id: `client-${Date.now().toString(36)}`,
+      name: name || company || normEmail,
+      email: normEmail,
+      company: company || name || 'Enterprise Client',
+      sector: sector || 'General',
+      role: 'client',
+      active: Boolean(active),
+      expiresAt: expiresAt || null,
+      passwordHash: hashPassword(password),
+      createdAt: new Date().toISOString(),
+    };
+    data.users.unshift(user);
+    this._write(data);
+    const { passwordHash, ...safe } = user;
+    return safe;
+  }
+
+  updateUser(id, patch = {}) {
+    const data = this._read();
+    const idx = data.users.findIndex(u => u.id === id);
+    if (idx < 0) return null;
+    const current = data.users[idx];
+    const updated = {
+      ...current,
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.company !== undefined ? { company: patch.company } : {}),
+      ...(patch.sector !== undefined ? { sector: patch.sector } : {}),
+      ...(patch.active !== undefined ? { active: Boolean(patch.active) } : {}),
+      ...(patch.expiresAt !== undefined ? { expiresAt: patch.expiresAt } : {}),
+      ...(patch.password ? { passwordHash: hashPassword(patch.password) } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    data.users[idx] = updated;
+    this._write(data);
+    const { passwordHash, ...safe } = updated;
+    return safe;
+  }
+
+  verifyUserPassword(user, password) {
+    return verifyPassword(password, user?.passwordHash);
+  }
+
+  // ── Agents, Workflows, Runs (Tenant-Scoped) ────────────────────────────────
+  listAgents(ownerId = null) {
+    const all = this._read().agents;
+    if (!ownerId || ownerId === 'superadmin') return all;
+    return all.filter(a => a.ownerId === ownerId);
+  }
+
+  getAgent(id, ownerId = null) {
+    const agent = this._read().agents.find(a => a.id === id) || null;
+    if (!agent) return null;
+    if (ownerId && ownerId !== 'superadmin' && agent.ownerId !== ownerId) return null;
+    return agent;
   }
 
   upsertAgent(agent) {
@@ -144,6 +268,7 @@ class StudioStore {
     const idx = data.agents.findIndex(a => a.id === id);
     const record = {
       id,
+      ownerId: agent.ownerId || (idx >= 0 ? data.agents[idx].ownerId : 'superadmin') || 'superadmin',
       name: agent.name || 'Custom Agent',
       clientName: agent.clientName || 'Enterprise Client',
       sector: agent.sector || 'General',
@@ -159,13 +284,19 @@ class StudioStore {
     return record;
   }
 
-  listWorkflows(agentId = null) {
-    const all = this._read().workflows;
+  listWorkflows(agentId = null, ownerId = null) {
+    let all = this._read().workflows;
+    if (ownerId && ownerId !== 'superadmin') {
+      all = all.filter(w => w.ownerId === ownerId);
+    }
     return agentId ? all.filter(w => w.agentId === agentId) : all;
   }
 
-  getWorkflow(id) {
-    return this._read().workflows.find(w => w.id === id) || null;
+  getWorkflow(id, ownerId = null) {
+    const wf = this._read().workflows.find(w => w.id === id) || null;
+    if (!wf) return null;
+    if (ownerId && ownerId !== 'superadmin' && wf.ownerId !== ownerId) return null;
+    return wf;
   }
 
   saveWorkflow(wf) {
@@ -174,6 +305,7 @@ class StudioStore {
     const idx = data.workflows.findIndex(w => w.id === id);
     const record = {
       id,
+      ownerId: wf.ownerId || (idx >= 0 ? data.workflows[idx].ownerId : 'superadmin') || 'superadmin',
       agentId: wf.agentId || '',
       name: wf.name || 'Trained Visual Workflow',
       sourceType: wf.sourceType || 'visual',
@@ -190,12 +322,19 @@ class StudioStore {
     return record;
   }
 
-  listRuns(limit = 30) {
-    return this._read().runs.slice(0, limit);
+  listRuns(limit = 30, ownerId = null) {
+    let all = this._read().runs;
+    if (ownerId && ownerId !== 'superadmin') {
+      all = all.filter(r => r.ownerId === ownerId);
+    }
+    return all.slice(0, limit);
   }
 
-  getRun(id) {
-    return this._read().runs.find(r => r.id === id) || null;
+  getRun(id, ownerId = null) {
+    const run = this._read().runs.find(r => r.id === id) || null;
+    if (!run) return null;
+    if (ownerId && ownerId !== 'superadmin' && run.ownerId !== ownerId) return null;
+    return run;
   }
 
   saveRun(run) {
