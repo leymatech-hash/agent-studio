@@ -47,38 +47,42 @@ async function extractWorkflowFromMedia({ files = [], workflowName = '', targetU
         instructions ? `Additional user instructions: ${instructions}` : '',
       ].filter(Boolean).join('\n\n');
 
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 45000);
-      let res;
-      try {
-        res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: userContext }, ...mediaParts] }],
-              generationConfig: { response_mime_type: 'application/json' },
-            }),
+      for (const model of ['gemini-3.8-flash', 'gemini-3.5-flash-lite']) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 35000);
+        try {
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: controller.signal,
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: userContext }, ...mediaParts] }],
+                generationConfig: { response_mime_type: 'application/json' },
+              }),
+            }
+          );
+          const data = await res.json();
+          if (!res.ok) {
+            console.error(`[workflowTrainer] ${model} error:`, res.status, JSON.stringify(data?.error?.message || data));
+            continue;
           }
-        );
-      } finally {
-        clearTimeout(timer);
-      }
-
-      const data = await res.json();
-      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (rawText) {
-        const parsed = JSON.parse(rawText);
-        if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
-          return {
-            mode: 'gemini_vision',
-            name: workflowName || parsed.name || 'Visual Trained Workflow',
-            requiresApproval: Boolean(parsed.requiresApproval),
-            notes: parsed.notes || 'Extracted via Gemini Multimodal Vision.',
-            steps: parsed.steps,
-          };
+          const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (rawText) {
+            const parsed = JSON.parse(rawText);
+            if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
+              return {
+                mode: 'gemini_vision',
+                name: workflowName || parsed.name || 'Visual Trained Workflow',
+                requiresApproval: Boolean(parsed.requiresApproval),
+                notes: parsed.notes || `Extracted via Gemini Multimodal Vision (${model}).`,
+                steps: parsed.steps,
+              };
+            }
+          }
+        } finally {
+          clearTimeout(timer);
         }
       }
     } catch (err) {
