@@ -1,4 +1,34 @@
 const fs = require('fs');
+const https = require('https');
+
+function postJsonIPv4(urlStr, bodyObj, timeoutMs = 35000) {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify(bodyObj);
+    const req = https.request(urlStr, {
+      method: 'POST',
+      family: 4,
+      timeout: timeoutMs,
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(payload),
+      },
+    }, res => {
+      let raw = '';
+      res.on('data', chunk => { raw += chunk; });
+      res.on('end', () => {
+        try {
+          resolve({ status: res.statusCode, ok: res.statusCode >= 200 && res.statusCode < 300, data: JSON.parse(raw || '{}') });
+        } catch (e) {
+          reject(new Error(`Invalid JSON (${res.statusCode}): ${raw.slice(0, 120)}`));
+        }
+      });
+    });
+    req.on('timeout', () => { req.destroy(new Error(`Timeout after ${timeoutMs}ms`)); });
+    req.on('error', reject);
+    req.write(payload);
+    req.end();
+  });
+}
 
 const EXTRACTION_PROMPT = `You are a senior RPA & Playwright workflow compiler.
 Analyze the uploaded screen recording or UI screenshots and extract a deterministic web automation workflow.
@@ -48,41 +78,31 @@ async function extractWorkflowFromMedia({ files = [], workflowName = '', targetU
       ].filter(Boolean).join('\n\n');
 
       for (const model of ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-3.5-flash']) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 35000);
-        try {
-          const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              signal: controller.signal,
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: userContext }, ...mediaParts] }],
-                generationConfig: { response_mime_type: 'application/json' },
-              }),
-            }
-          );
-          const data = await res.json();
-          if (!res.ok) {
-            console.error(`[workflowTrainer] ${model} error:`, res.status, JSON.stringify(data?.error?.message || data));
-            continue;
+        const res = await postJsonIPv4(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            contents: [{ parts: [{ text: userContext }, ...mediaParts] }],
+            generationConfig: { response_mime_type: 'application/json' },
+          },
+          35000
+        );
+        const data = res.data;
+        if (!res.ok) {
+          console.error(`[workflowTrainer] ${model} error:`, res.status, JSON.stringify(data?.error?.message || data));
+          continue;
+        }
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (rawText) {
+          const parsed = JSON.parse(rawText);
+          if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
+            return {
+              mode: 'gemini_vision',
+              name: workflowName || parsed.name || 'Visual Trained Workflow',
+              requiresApproval: Boolean(parsed.requiresApproval),
+              notes: parsed.notes || `Extracted via Gemini Multimodal Vision (${model}).`,
+              steps: parsed.steps,
+            };
           }
-          const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (rawText) {
-            const parsed = JSON.parse(rawText);
-            if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
-              return {
-                mode: 'gemini_vision',
-                name: workflowName || parsed.name || 'Visual Trained Workflow',
-                requiresApproval: Boolean(parsed.requiresApproval),
-                notes: parsed.notes || `Extracted via Gemini Multimodal Vision (${model}).`,
-                steps: parsed.steps,
-              };
-            }
-          }
-        } finally {
-          clearTimeout(timer);
         }
       }
     } catch (err) {

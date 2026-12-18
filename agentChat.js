@@ -1,14 +1,45 @@
+const https = require('https');
+
 const GEMINI_MODELS = ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-3.5-flash'];
+
+function postJsonIPv4(urlStr, bodyObj, timeoutMs = 10000) {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify(bodyObj);
+    const req = https.request(urlStr, {
+      method: 'POST',
+      family: 4,
+      timeout: timeoutMs,
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(payload),
+      },
+    }, res => {
+      let raw = '';
+      res.on('data', chunk => { raw += chunk; });
+      res.on('end', () => {
+        try {
+          resolve({ status: res.statusCode, ok: res.statusCode >= 200 && res.statusCode < 300, data: JSON.parse(raw || '{}') });
+        } catch (e) {
+          reject(new Error(`Invalid JSON (${res.statusCode}): ${raw.slice(0, 120)}`));
+        }
+      });
+    });
+    req.on('timeout', () => { req.destroy(new Error(`Timeout after ${timeoutMs}ms`)); });
+    req.on('error', reject);
+    req.write(payload);
+    req.end();
+  });
+}
 
 /**
  * Sector-aware AI Agent Chat Console
- * Uses Gemini (3.8 Flash with 3.5 Flash-Lite fallback) when GEMINI_API_KEY is configured,
- * with per-model timeout and bilingual French/English fallback.
+ * Uses Gemini over IPv4 when GEMINI_API_KEY is configured, with bilingual French/English fallback.
  */
 async function chatWithAgent({ agent, workflows = [], message = '' }) {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   const wfList = workflows.map(w => `- ${w.name} (id: ${w.id}, approval_required: ${w.requiresApproval})`).join('\n');
-  const isFrench = /\b(bonjour|salut|merci|comment|pouvez|besoin|contrat|juridique|notaire|banque|client|lancer|exécuter|aide|français|différence|pourrai|convaincre|avocat|meilleur|rapide|valeur|ajoutée)\b|[éèêàùçîô]/i.test(message);
+  const isFrench = /\b(bonjour|salut|merci|comment|pouvez|besoin|contrat|juridique|notaire|banque|client|lancer|exécuter|aide|français|différence|pourrai|pourrais|convaincre|avocat|meilleur|rapide|valeur|ajoutée|mieux|améliorer|vie|fais)\b|[éèêàùçîô]/i.test(message);
+  let lastError = null;
 
   if (apiKey) {
     const prompt = [
@@ -23,24 +54,18 @@ async function chatWithAgent({ agent, workflows = [], message = '' }) {
     ].join('\n\n');
 
     for (const model of GEMINI_MODELS) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10000);
       try {
-        const res = await fetch(
+        const res = await postJsonIPv4(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-          }
+          { contents: [{ parts: [{ text: prompt }] }] },
+          9000
         );
-        const data = await res.json();
         if (!res.ok) {
-          console.error(`[agentChat] ${model} error:`, res.status, JSON.stringify(data?.error?.message || data));
+          lastError = `${model}: HTTP ${res.status} ${res.data?.error?.message || ''}`.trim();
+          console.error('[agentChat]', lastError);
           continue;
         }
-        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        const reply = res.data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
         if (reply) {
           const match = reply.match(/\[TRIGGER_WORKFLOW:([^\]]+)\]/);
           return {
@@ -51,11 +76,12 @@ async function chatWithAgent({ agent, workflows = [], message = '' }) {
           };
         }
       } catch (err) {
-        console.error(`[agentChat] ${model} failed:`, err.name, err.message);
-      } finally {
-        clearTimeout(timer);
+        lastError = `${model}: ${err.message}`;
+        console.error('[agentChat]', lastError);
       }
     }
+  } else {
+    lastError = 'GEMINI_API_KEY not set';
   }
 
   const wantsRun = /(run|execute|start|trigger|lancer|exécuter|démarrer|workflow|test)/i.test(message);
@@ -68,6 +94,7 @@ async function chatWithAgent({ agent, workflows = [], message = '' }) {
         : `[${agent.name} • ${agent.sector}] Ready to execute "${firstWf.name}". ${firstWf.requiresApproval ? 'Human approval gate is enabled for this sector before final execution.' : 'Executing workflow now.'}`,
       triggeredWorkflowId: firstWf.id,
       mode: 'demo',
+      geminiError: lastError,
     };
   }
 
@@ -77,6 +104,7 @@ async function chatWithAgent({ agent, workflows = [], message = '' }) {
       : `[${agent.name} • ${agent.sector} • ${agent.clientName}] Received: "${message}". ${firstWf ? `Attached workflow: "${firstWf.name}" (type "run workflow" to trigger it).` : 'Attach a visually trained workflow in the Visual Trainer tab to automate tasks for this agent.'}`,
     triggeredWorkflowId: null,
     mode: 'demo',
+    geminiError: lastError,
   };
 }
 
