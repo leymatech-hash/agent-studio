@@ -1065,10 +1065,15 @@
           <div class="brand-sub">Protected Workspace</div>
         </div>
       </div>
-      <h3 style="margin-bottom:6px;">Workspace Sign In</h3>
-      <p class="muted" style="margin-top:0;">Client users: enter your email + password. Super Admin: leave email blank.</p>
-      <label>Email (Optional for Super Admin)</label>
-      <input id="loginEmail" type="email" placeholder="client@company.com (or leave blank for Admin)" />
+      <h3 style="margin-bottom:8px;">Workspace Sign In</h3>
+      <div style="display:flex;gap:8px;margin-bottom:12px;">
+        <button id="modeAdminBtn" type="button" class="btn" style="flex:1;padding:8px;font-size:12px;" onclick="setLoginMode('admin')">👑 Super Admin</button>
+        <button id="modeClientBtn" type="button" class="btn btn-ghost" style="flex:1;padding:8px;font-size:12px;" onclick="setLoginMode('client')">🏢 Client Login</button>
+      </div>
+      <div id="loginEmailWrap" style="display:none;">
+        <label>Client Email</label>
+        <input id="loginEmail" type="email" placeholder="client@company.com" />
+      </div>
       <label>Password</label>
       <input id="loginPassword" type="password" placeholder="••••••••••••" onkeydown="if(event.key==='Enter')doLogin()" />
       <button class="btn" style="width:100%;margin-top:16px;" onclick="doLogin()">Unlock Studio</button>
@@ -1549,8 +1554,17 @@
     await refresh();
   }
 
+  let loginMode = 'admin';
+  function setLoginMode(mode) {
+    loginMode = mode;
+    document.getElementById('loginEmailWrap').style.display = mode === 'client' ? 'block' : 'none';
+    document.getElementById('modeAdminBtn').className = mode === 'admin' ? 'btn' : 'btn btn-ghost';
+    document.getElementById('modeClientBtn').className = mode === 'client' ? 'btn' : 'btn btn-ghost';
+    if (mode === 'admin') document.getElementById('loginEmail').value = '';
+  }
+
   async function doLogin() {
-    const email = document.getElementById('loginEmail').value.trim();
+    const email = loginMode === 'client' ? document.getElementById('loginEmail').value.trim() : '';
     const pw = document.getElementById('loginPassword').value;
     const errEl = document.getElementById('loginError');
     errEl.textContent = '';
