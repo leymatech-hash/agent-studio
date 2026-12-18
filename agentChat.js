@@ -47,7 +47,7 @@ async function chatWithAgent({ agent, workflows = [], message = '' }) {
       `Client: ${agent.clientName}`,
       `Sector: ${agent.sector}`,
       `Instructions: ${agent.systemPrompt}`,
-      `Language Rule: Always reply naturally, persuasively, and professionally in the exact same language the user used (${isFrench ? 'French' : 'English'}).`,
+      `Language Rule: Always detect the exact language of the user's message (French, English, etc.) and reply naturally and professionally in that exact same language.`,
       wfList ? `Available Trained Workflows:\n${wfList}` : 'No trained workflows attached yet.',
       `If the user explicitly asks to run/execute a workflow, respond clearly and include [TRIGGER_WORKFLOW:<workflow_id>] if one matches.`,
       `User message: ${message}`,
