@@ -457,6 +457,45 @@ app.post('/api/chat', requireAuth, async (req, res) => {
   res.json({ success: true, ...chatRes, run });
 });
 
+app.post('/api/chat/voice', requireAuth, upload.single('audio'), async (req, res) => {
+  try {
+    const { agentId, message } = req.body || {};
+    const agent = db.getAgent(agentId, req.user.id);
+    if (!agent) return res.status(404).json({ success: false, error: 'Agent not found' });
+
+    const file = req.file;
+    if (!file || !fs.existsSync(file.path)) {
+      return res.status(400).json({ success: false, error: 'No audio recording uploaded' });
+    }
+
+    const buffer = fs.readFileSync(file.path);
+    fs.unlink(file.path, () => {});
+
+    const workflows = db.listWorkflows(agent.id, req.user.id);
+    const chatRes = await chatWithAgent({
+      agent,
+      workflows,
+      message: message || '',
+      audio: { buffer, mimeType: file.mimetype || 'audio/webm' },
+    });
+
+    let run = null;
+    if (chatRes.triggeredWorkflowId) {
+      const wf = db.getWorkflow(chatRes.triggeredWorkflowId, req.user.id);
+      if (wf) {
+        const vaultMap = db.resolveCredentialMap(wf.ownerId || req.user.id);
+        run = await executeWorkflow(wf, { approved: !wf.requiresApproval, vaultMap });
+        run.ownerId = wf.ownerId || req.user.id;
+        db.saveRun(run);
+      }
+    }
+
+    res.json({ success: true, ...chatRes, run });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 const PORT = process.env.PORT || 4000;
 db.init()
   .then(() => {

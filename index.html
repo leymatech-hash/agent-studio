@@ -907,7 +907,10 @@
             </div>
           </div>
           <label>Task Instructions (Optional)</label>
-          <input id="w_notes" placeholder="e.g. Log in, open New Case, fill client name, click Submit" />
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input id="w_notes" placeholder="e.g. Log in, open New Case, fill client name, click Submit" />
+            <button type="button" id="dictateBtn" class="btn btn-ghost" style="white-space:nowrap;padding:10px 14px;" onclick="dictateInstructions()">🎙️ Dictate</button>
+          </div>
 
           <div class="dropzone">
             <div style="font-size:24px;margin-bottom:6px;">🎬 📸</div>
@@ -933,8 +936,15 @@
         </div>
 
         <div class="glass card">
-          <label>Select Client Agent</label>
-          <select id="c_agent"></select>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div style="flex:1;min-width:220px;">
+              <label style="margin-top:0;">Select Client Agent</label>
+              <select id="c_agent"></select>
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;margin:18px 0 0;cursor:pointer;">
+              <input id="autoSpeak" type="checkbox" style="width:auto;" /> 🔊 Auto-speak replies
+            </label>
+          </div>
           <div class="glass-sub chat-box" id="chatBox"></div>
           <div class="prompt-chips">
             <span class="chip" onclick="quickPrompt('What workflows can you automate for me?')">💡 List capabilities</span>
@@ -942,10 +952,12 @@
             <span class="chip" onclick="quickPrompt('run workflow')">▶ Trigger workflow</span>
             <span class="chip" onclick="quickPrompt('Summarize your compliance guardrails')">🛡️ Check guardrails</span>
           </div>
-          <div style="display:flex;gap:10px;">
-            <input id="c_input" placeholder="Ask a question or type 'run workflow'..." onkeydown="if(event.key==='Enter')sendChat()" />
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <input id="c_input" style="flex:1;min-width:180px;" placeholder="Type a message or record a voice note..." onkeydown="if(event.key==='Enter')sendChat()" />
+            <button type="button" id="voiceBtn" class="btn btn-cyan" onclick="toggleVoiceRecord()">🎙️ Voice Note</button>
             <button class="btn" onclick="sendChat()">Send</button>
           </div>
+          <div id="voiceStatus" class="muted" style="margin-top:6px;"></div>
         </div>
       </section>
 
@@ -1502,6 +1514,33 @@
     await refresh();
   }
 
+  function speakText(txt) {
+    if (!('speechSynthesis' in window) || !txt) return;
+    window.speechSynthesis.cancel();
+    const clean = txt.replace(/[*#`_]/g, '');
+    const u = new SpeechSynthesisUtterance(clean);
+    const looksFr = /\b(bonjour|merci|avec|pour|vous|votre|nous|est|dans|une|des)\b|[éèêàùçîô]/i.test(clean);
+    u.lang = looksFr ? 'fr-FR' : 'en-US';
+    window.speechSynthesis.speak(u);
+  }
+
+  function appendBotReply(bDiv, text) {
+    bDiv.textContent = '';
+    const p = document.createElement('div');
+    p.textContent = text;
+    bDiv.appendChild(p);
+    if ('speechSynthesis' in window) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip';
+      btn.style.marginTop = '8px';
+      btn.textContent = '🔊 Listen';
+      btn.onclick = () => speakText(text);
+      bDiv.appendChild(btn);
+      if (document.getElementById('autoSpeak')?.checked) speakText(text);
+    }
+  }
+
   async function sendChat() {
     const input = document.getElementById('c_input');
     const msg = input.value.trim();
@@ -1528,7 +1567,7 @@
         signal: controller.signal,
         body: JSON.stringify({ agentId: document.getElementById('c_agent').value, message: msg })
       }).then(r => r.json());
-      bDiv.textContent = res.reply || res.error || 'No response received.';
+      appendBotReply(bDiv, res.reply || res.error || 'No response received.');
       if (res.run) refresh();
     } catch (err) {
       bDiv.textContent = err.name === 'AbortError'
@@ -1538,6 +1577,111 @@
       clearTimeout(timer);
       box.scrollTop = box.scrollHeight;
     }
+  }
+
+  let mediaRecorder = null;
+  let audioChunks = [];
+
+  async function toggleVoiceRecord() {
+    const btn = document.getElementById('voiceBtn');
+    const st = document.getElementById('voiceStatus');
+
+    if (mediaRecorder && mediaRecorder.state === 'recording') {
+      mediaRecorder.stop();
+      btn.textContent = '🎙️ Voice Note';
+      btn.className = 'btn btn-cyan';
+      st.textContent = '⏳ Sending voice note...';
+      return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      st.textContent = '⚠️ Microphone recording is not supported in this browser.';
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+      mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      audioChunks = [];
+
+      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+      mediaRecorder.onstop = async () => {
+        stream.getTracks().forEach(t => t.stop());
+        const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+        await sendVoiceNote(blob);
+      };
+
+      mediaRecorder.start();
+      btn.textContent = '⏹️ Stop & Send';
+      btn.className = 'btn';
+      st.textContent = '🔴 Recording voice note... click "Stop & Send" when done.';
+    } catch (err) {
+      st.textContent = '⚠️ Microphone permission denied: ' + err.message;
+    }
+  }
+
+  async function sendVoiceNote(blob) {
+    const st = document.getElementById('voiceStatus');
+    const box = document.getElementById('chatBox');
+
+    const uDiv = document.createElement('div');
+    uDiv.className = 'msg user';
+    const lbl = document.createElement('div');
+    lbl.textContent = '🎙️ Voice Note';
+    lbl.style.marginBottom = '6px';
+    const player = document.createElement('audio');
+    player.controls = true;
+    player.src = URL.createObjectURL(blob);
+    player.style.maxWidth = '240px';
+    uDiv.appendChild(lbl);
+    uDiv.appendChild(player);
+    box.appendChild(uDiv);
+
+    const bDiv = document.createElement('div');
+    bDiv.className = 'msg bot';
+    bDiv.textContent = '⏳ Listening to voice note...';
+    box.appendChild(bDiv);
+    box.scrollTop = box.scrollHeight;
+
+    const fd = new FormData();
+    fd.append('agentId', document.getElementById('c_agent').value);
+    fd.append('audio', blob, 'voice-note.webm');
+
+    try {
+      const res = await fetch('/api/chat/voice', { method: 'POST', body: fd }).then(r => r.json());
+      appendBotReply(bDiv, res.reply || res.error || 'No response received.');
+      st.textContent = '';
+      if (res.run) refresh();
+    } catch (err) {
+      bDiv.textContent = '⚠️ Voice error: ' + err.message;
+      st.textContent = '';
+    } finally {
+      box.scrollTop = box.scrollHeight;
+    }
+  }
+
+  function dictateInstructions() {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const btn = document.getElementById('dictateBtn');
+    const st = document.getElementById('trainStatus');
+    if (!SpeechRec) {
+      st.textContent = '⚠️ Voice dictation requires Chrome or Edge.';
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = 'fr-FR';
+    rec.interimResults = false;
+    btn.textContent = '🔴 Listening...';
+    rec.onresult = e => {
+      const txt = e.results[0][0].transcript;
+      const inp = document.getElementById('w_notes');
+      inp.value = inp.value ? (inp.value + ' ' + txt) : txt;
+      st.textContent = '✅ Voice instructions captured.';
+    };
+    rec.onerror = e => { st.textContent = '⚠️ Dictation error: ' + e.error; };
+    rec.onend = () => { btn.textContent = '🎙️ Dictate'; };
+    rec.start();
   }
 
   async function bootAuth() {

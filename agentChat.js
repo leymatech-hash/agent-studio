@@ -35,7 +35,7 @@ function postJsonIPv4(urlStr, bodyObj, timeoutMs = 10000) {
  * Sector-aware AI Agent Chat Console
  * Uses Gemini over IPv4 when GEMINI_API_KEY is configured, with bilingual French/English fallback.
  */
-async function chatWithAgent({ agent, workflows = [], message = '' }) {
+async function chatWithAgent({ agent, workflows = [], message = '', audio = null }) {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   const wfList = workflows.map(w => `- ${w.name} (id: ${w.id}, approval_required: ${w.requiresApproval})`).join('\n');
   const isFrench = /\b(bonjour|salut|merci|comment|pouvez|besoin|contrat|juridique|notaire|banque|client|lancer|exécuter|aide|français|différence|pourrai|pourrais|convaincre|avocat|meilleur|rapide|valeur|ajoutée|mieux|améliorer|vie|fais)\b|[éèêàùçîô]/i.test(message);
@@ -47,18 +47,29 @@ async function chatWithAgent({ agent, workflows = [], message = '' }) {
       `Client: ${agent.clientName}`,
       `Sector: ${agent.sector}`,
       `Instructions: ${agent.systemPrompt}`,
-      `Language Rule: Always detect the exact language of the user's message (French, English, etc.) and reply naturally and professionally in that exact same language.`,
+      `Language Rule: Always detect the exact language of the user's message or voice note (French, English, etc.) and reply naturally and professionally in that exact same language.`,
       wfList ? `Available Trained Workflows:\n${wfList}` : 'No trained workflows attached yet.',
       `If the user explicitly asks to run/execute a workflow, respond clearly and include [TRIGGER_WORKFLOW:<workflow_id>] if one matches.`,
-      `User message: ${message}`,
-    ].join('\n\n');
+      audio ? `The user sent a voice note. Listen to the audio carefully and respond directly to what they said.` : '',
+      message ? `User message: ${message}` : '',
+    ].filter(Boolean).join('\n\n');
+
+    const parts = [{ text: prompt }];
+    if (audio && audio.buffer && audio.buffer.length > 0) {
+      parts.push({
+        inline_data: {
+          mime_type: audio.mimeType || 'audio/webm',
+          data: audio.buffer.toString('base64'),
+        },
+      });
+    }
 
     for (const model of GEMINI_MODELS) {
       try {
         const res = await postJsonIPv4(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-          { contents: [{ parts: [{ text: prompt }] }] },
-          9000
+          { contents: [{ parts }] },
+          audio ? 20000 : 9000
         );
         if (!res.ok) {
           lastError = `${model}: HTTP ${res.status} ${res.data?.error?.message || ''}`.trim();
