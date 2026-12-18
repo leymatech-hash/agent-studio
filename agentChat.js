@@ -1,53 +1,60 @@
+const GEMINI_MODELS = ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-3.5-flash'];
+
 /**
  * Sector-aware AI Agent Chat Console
- * Uses Gemini 3.8 Flash when GEMINI_API_KEY is configured, with timeout & bilingual French/English fallback.
+ * Uses Gemini (3.8 Flash with 3.5 Flash-Lite fallback) when GEMINI_API_KEY is configured,
+ * with per-model timeout and bilingual French/English fallback.
  */
 async function chatWithAgent({ agent, workflows = [], message = '' }) {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   const wfList = workflows.map(w => `- ${w.name} (id: ${w.id}, approval_required: ${w.requiresApproval})`).join('\n');
-  const isFrench = /\b(bonjour|salut|merci|comment|pouvez|besoin|contrat|juridique|notaire|banque|client|lancer|exécuter|aide|français|bonjour)\b|[éèêàùçîô]/i.test(message);
+  const isFrench = /\b(bonjour|salut|merci|comment|pouvez|besoin|contrat|juridique|notaire|banque|client|lancer|exécuter|aide|français|différence|pourrai|convaincre|avocat|meilleur|rapide|valeur|ajoutée)\b|[éèêàùçîô]/i.test(message);
 
   if (apiKey) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 20000);
-    try {
-      const prompt = [
-        `Agent Name: ${agent.name}`,
-        `Client: ${agent.clientName}`,
-        `Sector: ${agent.sector}`,
-        `Instructions: ${agent.systemPrompt}`,
-        `Language Rule: Always reply naturally and professionally in the exact same language the user used (${isFrench ? 'French' : 'English'}).`,
-        wfList ? `Available Trained Workflows:\n${wfList}` : 'No trained workflows attached yet.',
-        `If the user explicitly asks to run/execute a workflow, respond clearly and include [TRIGGER_WORKFLOW:<workflow_id>] if one matches.`,
-        `User message: ${message}`,
-      ].join('\n\n');
+    const prompt = [
+      `Agent Name: ${agent.name}`,
+      `Client: ${agent.clientName}`,
+      `Sector: ${agent.sector}`,
+      `Instructions: ${agent.systemPrompt}`,
+      `Language Rule: Always reply naturally, persuasively, and professionally in the exact same language the user used (${isFrench ? 'French' : 'English'}).`,
+      wfList ? `Available Trained Workflows:\n${wfList}` : 'No trained workflows attached yet.',
+      `If the user explicitly asks to run/execute a workflow, respond clearly and include [TRIGGER_WORKFLOW:<workflow_id>] if one matches.`,
+      `User message: ${message}`,
+    ].join('\n\n');
 
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+    for (const model of GEMINI_MODELS) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+          }
+        );
+        const data = await res.json();
+        if (!res.ok) {
+          console.error(`[agentChat] ${model} error:`, res.status, JSON.stringify(data?.error?.message || data));
+          continue;
         }
-      );
-      const data = await res.json();
-      if (!res.ok) {
-        console.error('[agentChat] Gemini API error:', res.status, JSON.stringify(data?.error || data));
+        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (reply) {
+          const match = reply.match(/\[TRIGGER_WORKFLOW:([^\]]+)\]/);
+          return {
+            reply: reply.replace(/\[TRIGGER_WORKFLOW:[^\]]+\]/g, '').trim(),
+            triggeredWorkflowId: match ? match[1].trim() : null,
+            mode: 'gemini',
+            model,
+          };
+        }
+      } catch (err) {
+        console.error(`[agentChat] ${model} failed:`, err.name, err.message);
+      } finally {
+        clearTimeout(timer);
       }
-      const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-      if (reply) {
-        const match = reply.match(/\[TRIGGER_WORKFLOW:([^\]]+)\]/);
-        return {
-          reply: reply.replace(/\[TRIGGER_WORKFLOW:[^\]]+\]/g, '').trim(),
-          triggeredWorkflowId: match ? match[1].trim() : null,
-          mode: 'gemini',
-        };
-      }
-    } catch (err) {
-      console.error('[agentChat] Gemini request failed:', err.name, err.message);
-    } finally {
-      clearTimeout(timer);
     }
   }
 

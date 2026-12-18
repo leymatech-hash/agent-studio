@@ -47,7 +47,7 @@ async function extractWorkflowFromMedia({ files = [], workflowName = '', targetU
         instructions ? `Additional user instructions: ${instructions}` : '',
       ].filter(Boolean).join('\n\n');
 
-      for (const model of ['gemini-3.8-flash', 'gemini-3.5-flash-lite']) {
+      for (const model of ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-3.5-flash']) {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 35000);
         try {
